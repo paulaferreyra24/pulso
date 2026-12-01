@@ -20,14 +20,14 @@ As an owner, I want to edit, pause and delete monitors, so that my list stays us
 
 ## Epic 2 — Checks and incidents
 
-### US-03 Check a URL — `todo`
+### US-03 Check a URL — `doing`
 As an owner, I want each check to record what happened, so that I can see why something failed.
 
 - AC1: A check records time, latency, status code and an outcome: `up`, `timeout`, `connection_error`, `dns_error`, `tls_error`, `unexpected_status` or `keyword_missing`.
 - AC2: A response outside the expected status range is a failure even if it is fast.
 - AC3: If a keyword is configured, a body without it is a failure.
 
-### US-04 Detect incidents — `todo`
+### US-04 Detect incidents — `doing`
 As an owner, I want an incident opened only when a service is really down, so that I trust the alerts.
 
 - AC1: An incident opens after N consecutive failures (failure threshold, default 2).
