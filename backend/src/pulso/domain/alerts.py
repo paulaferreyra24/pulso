@@ -57,6 +57,6 @@ def render_resolved(
         subject=f"✅ {monitor} is back up",
         text=(
             f"{monitor} is back up at {_utc(resolved_at)}. "
-            f"It was down for {format_duration(resolved_at - started_at)} (US-05 AC3).\nURL: {url}"
+            f"It was down for {format_duration(resolved_at - started_at)}.\nURL: {url}"
         ),
     )
