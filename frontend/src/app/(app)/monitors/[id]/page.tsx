@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { BadgeCard } from "@/components/BadgeCard";
 import { IncidentList } from "@/components/IncidentList";
 import { LatencyChart } from "@/components/LatencyChart";
 import { MonitorActions } from "@/components/MonitorActions";
 import { UptimeBars } from "@/components/UptimeBars";
 import { Card, ErrorNote, Skeleton, Stat, StatusBadge, Uptime } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, PUBLIC_API_URL } from "@/lib/api";
 import { formatTime, outcomeLabel } from "@/lib/format";
 
 type Window = "24h" | "7d";
@@ -24,6 +25,7 @@ async function Detail({
   try {
     data = await Promise.all([api.overview(id), api.latency(id, window), api.checks(id, 15)]);
   } catch (e) {
+    if (!(e instanceof ApiError)) throw e; // let redirect() and notFound() through
     if (e instanceof ApiError && e.status === 404) notFound();
     return <ErrorNote message={e instanceof ApiError ? e.message : "Could not load monitor."} />;
   }
@@ -93,6 +95,11 @@ async function Detail({
       <Card className="p-5">
         <h2 className="mb-4 font-medium">Last 90 days</h2>
         <UptimeBars daily={overview.daily_uptime} label={`Daily uptime of ${m.name}`} />
+      </Card>
+
+      <Card className="p-5">
+        <h2 className="mb-4 font-medium">Uptime badge</h2>
+        <BadgeCard badgeUrl={`${PUBLIC_API_URL}/badge/${m.id}.svg`} />
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
