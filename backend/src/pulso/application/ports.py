@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from pulso.application.models import Incident, Monitor
+from pulso.application.models import Incident, Monitor, Principal, Workspace
 from pulso.domain.check import CheckResult, Probe
 from pulso.domain.incident import Event, MonitorState
 from pulso.domain.monitor import MonitorSettings
@@ -25,12 +25,48 @@ class Notifier(Protocol):
     async def notify(self, monitor: Monitor, event: Event) -> None: ...
 
 
+class PasswordHasher(Protocol):
+    def hash(self, password: str) -> str: ...
+
+    def verify(self, password_hash: str, password: str) -> bool: ...
+
+
+class AccountRepository(Protocol):
+    async def create(
+        self, account_id: UUID, email: str, password_hash: str, workspace: Workspace, now: datetime
+    ) -> None:
+        """Creates the workspace and its owner account together."""
+        ...
+
+    async def find_by_email(self, email: str) -> tuple[UUID, str] | None:
+        """(account id, password hash) for a normalized email."""
+        ...
+
+    async def add_session(
+        self, token_hash: str, account_id: UUID, now: datetime, expires_at: datetime
+    ) -> None: ...
+
+    async def principal_for(self, token_hash: str, now: datetime) -> Principal | None:
+        """The session's account and workspace, if the session exists and has not expired."""
+        ...
+
+    async def delete_session(self, token_hash: str) -> None: ...
+
+    async def workspace_by_slug(self, slug: str) -> Workspace | None: ...
+
+    async def get_workspace(self, workspace_id: UUID) -> Workspace | None: ...
+
+    async def update_workspace(self, workspace: Workspace) -> None: ...
+
+
 class MonitorRepository(Protocol):
     async def add(self, monitor: Monitor) -> None: ...
 
-    async def get(self, monitor_id: UUID) -> Monitor | None: ...
+    async def get(self, monitor_id: UUID) -> Monitor | None:
+        """Any workspace's monitor; use cases check ownership."""
+        ...
 
-    async def list_all(self) -> list[Monitor]: ...
+    async def list_all(self, workspace_id: UUID) -> list[Monitor]: ...
 
     async def update_settings(
         self, monitor_id: UUID, settings: MonitorSettings, next_check_at: datetime

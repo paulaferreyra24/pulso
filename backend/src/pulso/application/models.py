@@ -12,8 +12,33 @@ from pulso.domain.status_page import Overall
 
 
 @dataclass(frozen=True, slots=True)
+class Workspace:
+    id: UUID
+    name: str
+    slug: str
+    alert_email: str | None
+    telegram_chat_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Who is calling: resolved from a session token on every authenticated request."""
+
+    account_id: UUID
+    email: str
+    workspace: Workspace
+
+
+@dataclass(frozen=True, slots=True)
+class SessionToken:
+    token: str  # shown once to the caller; only its SHA-256 is stored (ADR-0005)
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class Monitor:
     id: UUID
+    workspace_id: UUID
     settings: MonitorSettings
     state: MonitorState
     paused: bool

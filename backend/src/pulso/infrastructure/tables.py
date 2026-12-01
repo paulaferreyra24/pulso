@@ -21,10 +21,43 @@ metadata = MetaData()
 
 TS = DateTime(timezone=True)
 
+workspaces = Table(
+    "workspaces",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("name", String(80), nullable=False),
+    Column("slug", String(40), nullable=False, unique=True),
+    Column("alert_email", Text),
+    Column("telegram_chat_id", String(32)),
+    Column("created_at", TS, nullable=False),
+)
+
+accounts = Table(
+    "accounts",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("email", Text, nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("workspace_id", Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("created_at", TS, nullable=False),
+)
+
+sessions = Table(
+    "sessions",
+    metadata,
+    # SHA-256 of the token: a leaked table does not leak usable sessions (ADR-0005).
+    Column("token_hash", String(64), primary_key=True),
+    Column("account_id", Uuid, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False),
+    Column("created_at", TS, nullable=False),
+    Column("expires_at", TS, nullable=False),
+    Index("ix_sessions_expires", "expires_at"),
+)
+
 monitors = Table(
     "monitors",
     metadata,
     Column("id", Uuid, primary_key=True),
+    Column("workspace_id", Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
     Column("name", String(80), nullable=False),
     Column("url", Text, nullable=False),
     Column("method", String(8), nullable=False),
@@ -45,6 +78,7 @@ monitors = Table(
     Column("consecutive_successes", Integer, nullable=False),
     Column("failing_since", TS),
     Column("failing_cause", String(32)),
+    Index("ix_monitors_workspace", "workspace_id"),
     # The worker's claim query scans only active monitors by due time (ADR-0002).
     Index(
         "ix_monitors_due",

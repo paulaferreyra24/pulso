@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from pulso.application.models import Incident, Monitor
+from pulso.application.models import Incident, Monitor, Principal, Workspace
 from pulso.domain.check import CheckResult, Probe
 from pulso.domain.incident import Event, IncidentOpened, IncidentResolved, MonitorState
 from pulso.domain.monitor import MonitorSettings
@@ -65,8 +65,11 @@ class InMemoryMonitorRepository:
     async def get(self, monitor_id: UUID) -> Monitor | None:
         return self.monitors.get(monitor_id)
 
-    async def list_all(self) -> list[Monitor]:
-        return sorted(self.monitors.values(), key=lambda m: (m.created_at, m.settings.name))
+    async def list_all(self, workspace_id: UUID) -> list[Monitor]:
+        return sorted(
+            (m for m in self.monitors.values() if m.workspace_id == workspace_id),
+            key=lambda m: (m.created_at, m.settings.name),
+        )
 
     async def update_settings(
         self, monitor_id: UUID, settings: MonitorSettings, next_check_at: datetime
@@ -144,3 +147,56 @@ class InMemoryMonitorRepository:
     async def first_check_at(self, monitor_id: UUID) -> datetime | None:
         results = self.results.get(monitor_id)
         return results[0].checked_at if results else None
+
+
+class FakeHasher:
+    """Fast stand-in for Argon2 in tests. Never use outside tests."""
+
+    def hash(self, password: str) -> str:
+        return f"fake${password[::-1]}"
+
+    def verify(self, password_hash: str, password: str) -> bool:
+        return password_hash == self.hash(password)
+
+
+class InMemoryAccountRepository:
+    def __init__(self) -> None:
+        self.accounts: dict[str, tuple[UUID, str, UUID]] = {}  # email -> (id, hash, workspace)
+        self.workspaces: dict[UUID, Workspace] = {}
+        self.sessions: dict[str, tuple[UUID, datetime]] = {}
+
+    async def create(
+        self, account_id: UUID, email: str, password_hash: str, workspace: Workspace, now: datetime
+    ) -> None:
+        self.workspaces[workspace.id] = workspace
+        self.accounts[email] = (account_id, password_hash, workspace.id)
+
+    async def find_by_email(self, email: str) -> tuple[UUID, str] | None:
+        found = self.accounts.get(email)
+        return (found[0], found[1]) if found else None
+
+    async def add_session(
+        self, token_hash: str, account_id: UUID, now: datetime, expires_at: datetime
+    ) -> None:
+        self.sessions[token_hash] = (account_id, expires_at)
+
+    async def principal_for(self, token_hash: str, now: datetime) -> Principal | None:
+        session = self.sessions.get(token_hash)
+        if session is None or session[1] <= now:
+            return None
+        for email, (account_id, _, ws_id) in self.accounts.items():
+            if account_id == session[0]:
+                return Principal(account_id, email, self.workspaces[ws_id])
+        return None
+
+    async def delete_session(self, token_hash: str) -> None:
+        self.sessions.pop(token_hash, None)
+
+    async def workspace_by_slug(self, slug: str) -> Workspace | None:
+        return next((w for w in self.workspaces.values() if w.slug == slug), None)
+
+    async def get_workspace(self, workspace_id: UUID) -> Workspace | None:
+        return self.workspaces.get(workspace_id)
+
+    async def update_workspace(self, workspace: Workspace) -> None:
+        self.workspaces[workspace.id] = workspace

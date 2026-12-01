@@ -16,6 +16,7 @@ from pulso.domain.incident import IncidentOpened, IncidentResolved, MonitorState
 from pulso.domain.monitor import MonitorSettings, StatusRange
 from pulso.infrastructure.repository import SqlMonitorRepository
 from tests.fakes import FakeClock, FakeNotifier, FakeProber
+from tests.integration.conftest import WS_ID
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
@@ -28,7 +29,7 @@ def monitor(**kw: object) -> Monitor:
         expected_status=StatusRange(200, 204),
         failure_threshold=3,
     )
-    base = Monitor(uuid4(), settings, MonitorState(), False, NOW, NOW)
+    base = Monitor(uuid4(), WS_ID, settings, MonitorState(), False, NOW, NOW)
     return replace(base, **kw)  # type: ignore[arg-type]
 
 
@@ -37,7 +38,7 @@ async def test_round_trip_keeps_settings_and_state(repo: SqlMonitorRepository) -
     m = monitor(state=state)
     await repo.add(m)
     assert await repo.get(m.id) == m
-    assert await repo.list_all() == [m]
+    assert await repo.list_all(WS_ID) == [m]
 
 
 async def test_claim_takes_only_due_active_monitors_and_reschedules(
@@ -124,13 +125,15 @@ async def test_deleted_monitors_disappear_but_keep_history(repo: SqlMonitorRepos
 
 async def test_full_check_cycle_on_postgres(repo: SqlMonitorRepository) -> None:
     clock, prober, notifier = FakeClock(NOW), FakeProber(), FakeNotifier()
-    m = await create_monitor(repo, clock, MonitorSettings(name="Site", url="https://site.dev"))
+    m = await create_monitor(
+        repo, clock, WS_ID, MonitorSettings(name="Site", url="https://site.dev")
+    )
     down = Probe(latency_ms=10_000, error=ProbeError.DNS)
     prober.will_return("https://site.dev", down, down, Probe(80, status_code=200))
     for _ in range(3):
         await run_due_checks(repo, prober, notifier, clock)
         clock.advance(seconds=60)
     assert [type(e) for _, e in notifier.sent] == [IncidentOpened, IncidentResolved]
-    overview = await monitor_overview(repo, clock, m.id)
+    overview = await monitor_overview(repo, clock, WS_ID, m.id)
     assert overview.monitor.state.status is Status.UP
     assert len(overview.recent_incidents) == 1
