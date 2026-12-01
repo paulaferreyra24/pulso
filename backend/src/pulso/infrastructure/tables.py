@@ -1,0 +1,94 @@
+"""Database schema (SQLAlchemy Core). Migrations in backend/migrations mirror it."""
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    Uuid,
+    text,
+)
+
+metadata = MetaData()
+
+TS = DateTime(timezone=True)
+
+monitors = Table(
+    "monitors",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("name", String(80), nullable=False),
+    Column("url", Text, nullable=False),
+    Column("method", String(8), nullable=False),
+    Column("interval_s", Integer, nullable=False),
+    Column("timeout_s", Float, nullable=False),
+    Column("status_low", Integer, nullable=False),
+    Column("status_high", Integer, nullable=False),
+    Column("keyword", Text),
+    Column("failure_threshold", Integer, nullable=False),
+    Column("recovery_threshold", Integer, nullable=False),
+    Column("paused", Boolean, nullable=False, server_default=text("false")),
+    Column("next_check_at", TS, nullable=False),
+    Column("created_at", TS, nullable=False),
+    Column("deleted_at", TS),
+    # Incident state machine (domain.incident.MonitorState), persisted as-is.
+    Column("state_status", String(16), nullable=False),
+    Column("consecutive_failures", Integer, nullable=False),
+    Column("consecutive_successes", Integer, nullable=False),
+    Column("failing_since", TS),
+    Column("failing_cause", String(32)),
+    # The worker's claim query scans only active monitors by due time (ADR-0002).
+    Index(
+        "ix_monitors_due",
+        "next_check_at",
+        postgresql_where=text("NOT paused AND deleted_at IS NULL"),
+    ),
+)
+
+checks = Table(
+    "checks",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("monitor_id", Uuid, ForeignKey("monitors.id", ondelete="CASCADE"), nullable=False),
+    Column("checked_at", TS, nullable=False),
+    Column("outcome", String(32), nullable=False),
+    Column("latency_ms", Float, nullable=False),
+    Column("status_code", Integer),
+    Index("ix_checks_monitor_time", "monitor_id", "checked_at"),
+)
+
+incidents = Table(
+    "incidents",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("monitor_id", Uuid, ForeignKey("monitors.id", ondelete="CASCADE"), nullable=False),
+    Column("started_at", TS, nullable=False),
+    Column("resolved_at", TS),
+    Column("cause", String(32), nullable=False),
+    Index("ix_incidents_monitor_time", "monitor_id", "started_at"),
+    # At most one open incident per monitor, guaranteed by the database (US-05 AC2).
+    Index(
+        "uq_incidents_one_open",
+        "monitor_id",
+        unique=True,
+        postgresql_where=text("resolved_at IS NULL"),
+    ),
+)
+
+pauses = Table(
+    "pauses",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("monitor_id", Uuid, ForeignKey("monitors.id", ondelete="CASCADE"), nullable=False),
+    Column("started_at", TS, nullable=False),
+    Column("ended_at", TS),
+    Index("ix_pauses_monitor", "monitor_id", "started_at"),
+)
