@@ -21,6 +21,10 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U pulso" --health-interval 2s --health-retries 20
+      mailpit:
+        # Real SMTP for the email alert integration test (ADR-0006).
+        image: axllent/mailpit:latest
+        ports: ["1025:1025", "8025:8025"]
     env:
       PULSO_TEST_DATABASE_URL: postgresql+asyncpg://pulso:pulso-ci@localhost:5432/pulso_test
     steps:

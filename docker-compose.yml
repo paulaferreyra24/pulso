@@ -14,5 +14,11 @@ services:
       test: ["CMD-SHELL", "pg_isready -U pulso"]
       interval: 2s
       retries: 20
+  mail:
+    # Catches every email locally: SMTP on 1025, web UI and API on http://localhost:8025
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 volumes:
   pulso-db:
