@@ -5,7 +5,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from pulso.application.models import Incident, Monitor, Overview, StatusPage
+from pulso.application.models import (
+    Incident,
+    Monitor,
+    Overview,
+    Principal,
+    StatusPage,
+    Workspace,
+)
 from pulso.domain.check import CheckResult
 from pulso.domain.latency import LatencyBucket
 from pulso.domain.monitor import (
@@ -178,13 +185,15 @@ class PublicIncidentOut(IncidentOut):
 
 
 class StatusPageOut(BaseModel):
+    workspace_name: str
     overall: str
     monitors: list[PublicMonitorOut]
     incidents: list[PublicIncidentOut]
 
     @classmethod
-    def of(cls, page: StatusPage) -> "StatusPageOut":
+    def of(cls, page: StatusPage, workspace_name: str) -> "StatusPageOut":
         return cls(
+            workspace_name=workspace_name,
             overall=page.overall.value,
             monitors=[
                 PublicMonitorOut(
@@ -204,3 +213,56 @@ class StatusPageOut(BaseModel):
                 for p in page.incidents
             ],
         )
+
+
+# ── Accounts (US-09, US-10) ──────────────────────────────────────────────────
+
+
+class SignUpIn(BaseModel):
+    email: str
+    password: str
+    workspace_name: str = Field(examples=["Acme"])
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class WorkspaceOut(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+    alert_email: str | None
+    telegram_chat_id: str | None
+
+    @classmethod
+    def of(cls, w: Workspace) -> "WorkspaceOut":
+        return cls(
+            id=w.id,
+            name=w.name,
+            slug=w.slug,
+            alert_email=w.alert_email,
+            telegram_chat_id=w.telegram_chat_id,
+        )
+
+
+class WorkspaceIn(BaseModel):
+    name: str
+    slug: str
+    alert_email: str | None = None
+    telegram_chat_id: str | None = None
+
+
+class SessionOut(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class MeOut(BaseModel):
+    email: str
+    workspace: WorkspaceOut
+
+    @classmethod
+    def of(cls, p: Principal) -> "MeOut":
+        return cls(email=p.email, workspace=WorkspaceOut.of(p.workspace))

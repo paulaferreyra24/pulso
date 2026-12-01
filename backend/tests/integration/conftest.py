@@ -8,6 +8,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -51,11 +52,27 @@ def migrated_database() -> None:
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
 
 
+# Every integration test gets one workspace to own its monitors.
+WS_ID = UUID("00000000-0000-4000-8000-000000000001")
+
+
 @pytest.fixture
 async def engine() -> AsyncIterator[AsyncEngine]:
     engine = make_engine(TEST_URL)
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE monitors, checks, incidents, pauses CASCADE"))
+        await conn.execute(
+            text(
+                "TRUNCATE workspaces, accounts, sessions, monitors, checks, incidents, pauses"
+                " CASCADE"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO workspaces (id, name, slug, created_at) "
+                "VALUES (:id, 'Test', 'test-ws', now())"
+            ),
+            {"id": WS_ID},
+        )
     yield engine
     await engine.dispose()
 

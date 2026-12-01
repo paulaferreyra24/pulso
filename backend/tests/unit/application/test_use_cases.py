@@ -21,6 +21,7 @@ from pulso.domain.status_page import Overall
 from tests.fakes import FakeClock, FakeNotifier, FakeProber, InMemoryMonitorRepository
 
 URL = "https://api.example.com/health"
+WS = uuid4()
 DOWN = Probe(latency_ms=10_000, error=ProbeError.TIMEOUT)
 UP = Probe(latency_ms=120, status_code=200)
 
@@ -47,7 +48,7 @@ async def tick(ctx: Ctx, seconds: float = 0) -> int:
 
 async def test_new_monitor_is_checked_on_the_next_round_us01_ac3(ctx: Ctx) -> None:
     repo, prober, _, clock = ctx
-    await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
     assert await tick(ctx) == 1
     assert prober.calls == [URL]
     assert await tick(ctx, 30) == 0  # not due again before its 60 s interval
@@ -56,7 +57,7 @@ async def test_new_monitor_is_checked_on_the_next_round_us01_ac3(ctx: Ctx) -> No
 
 async def test_outage_opens_one_incident_and_alerts_once_us04_us05(ctx: Ctx) -> None:
     repo, prober, notifier, clock = ctx
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    m = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
     prober.will_return(URL, UP, DOWN, DOWN, DOWN, DOWN, UP)
     for _ in range(6):
         await tick(ctx, 60)
@@ -72,17 +73,19 @@ async def test_outage_opens_one_incident_and_alerts_once_us04_us05(ctx: Ctx) -> 
 
 async def test_paused_monitor_is_not_checked_us02_ac1(ctx: Ctx) -> None:
     repo, _prober, _, clock = ctx
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
-    await set_paused(repo, clock, m.id, True)
+    m = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
+    await set_paused(repo, clock, WS, m.id, True)
     assert await tick(ctx, 600) == 0
-    await set_paused(repo, clock, m.id, False)
+    await set_paused(repo, clock, WS, m.id, False)
     assert await tick(ctx) == 1  # resuming makes it due right away
 
 
 async def test_a_broken_alert_channel_never_loses_the_check(ctx: Ctx) -> None:
     repo, prober, notifier, clock = ctx
     notifier.broken = True
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL, failure_threshold=1))
+    m = await create_monitor(
+        repo, clock, WS, MonitorSettings(name="API", url=URL, failure_threshold=1)
+    )
     prober.will_return(URL, DOWN)
     await tick(ctx)
     assert (await state_of(repo, m.id)) is Status.DOWN
@@ -92,22 +95,22 @@ async def test_a_broken_alert_channel_never_loses_the_check(ctx: Ctx) -> None:
 async def test_shortening_the_interval_applies_immediately(ctx: Ctx) -> None:
     repo, _, _, clock = ctx
     s = MonitorSettings(name="API", url=URL, interval_s=3600)
-    m = await create_monitor(repo, clock, s)
+    m = await create_monitor(repo, clock, WS, s)
     await tick(ctx)  # next check in one hour
     updated = await update_monitor(
-        repo, clock, m.id, MonitorSettings(name="API", url=URL, interval_s=60)
+        repo, clock, WS, m.id, MonitorSettings(name="API", url=URL, interval_s=60)
     )
     assert updated.next_check_at == clock.now() + timedelta(seconds=60)
 
 
 async def test_overview_reports_uptime_latency_and_incidents_us06_us07(ctx: Ctx) -> None:
     repo, prober, _, clock = ctx
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    m = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
     # 22 h up, 2 h down (incident starts at the first failure), then up again.
     prober.will_return(URL, *([UP] * 22 * 60), *([DOWN] * 120), UP)
     for _ in range(22 * 60 + 121):
         await tick(ctx, 60)
-    ov = await monitor_overview(repo, clock, m.id)
+    ov = await monitor_overview(repo, clock, WS, m.id)
     assert ov.uptime_24h == "91.66"  # 2 h of 24 h down, truncated (ADR-0003)
     assert len(ov.daily) == 90
     assert ov.daily[0] is None  # before the monitor existed
@@ -119,42 +122,44 @@ async def test_overview_reports_uptime_latency_and_incidents_us06_us07(ctx: Ctx)
 async def test_unknown_monitor(ctx: Ctx) -> None:
     repo, _, _, clock = ctx
     with pytest.raises(MonitorNotFound):
-        await monitor_overview(repo, clock, uuid4())
+        await monitor_overview(repo, clock, WS, uuid4())
     with pytest.raises(MonitorNotFound):
-        await delete_monitor(repo, uuid4())
+        await delete_monitor(repo, WS, uuid4())
 
 
 async def test_time_before_the_first_check_is_not_counted_as_up_adr_0003(ctx: Ctx) -> None:
     """Found running the system: a monitor down from its first check showed ~4 % uptime."""
     repo, prober, _, clock = ctx
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    m = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
     clock.advance(minutes=10)  # the worker was not running yet: nothing is known
     prober.will_return(URL, DOWN, DOWN, DOWN)
     for _ in range(3):
         await tick(ctx, 60)
-    ov = await monitor_overview(repo, clock, m.id)
+    ov = await monitor_overview(repo, clock, WS, m.id)
     assert ov.uptime_24h == "0.00"
 
 
 async def test_a_monitor_never_checked_has_no_uptime(ctx: Ctx) -> None:
     repo, _, _, clock = ctx
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    m = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
     clock.advance(hours=1)
-    ov = await monitor_overview(repo, clock, m.id)
+    ov = await monitor_overview(repo, clock, WS, m.id)
     assert ov.uptime_24h == "—"
     assert set(ov.daily) == {None}
 
 
 async def test_status_page_shows_active_monitors_and_overall_state_us06(ctx: Ctx) -> None:
     repo, prober, _, clock = ctx
-    await create_monitor(repo, clock, MonitorSettings(name="Web", url="https://web.dev"))
-    api = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
-    hidden = await create_monitor(repo, clock, MonitorSettings(name="Old", url="https://old.dev"))
-    await set_paused(repo, clock, hidden.id, True)
+    await create_monitor(repo, clock, WS, MonitorSettings(name="Web", url="https://web.dev"))
+    api = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
+    hidden = await create_monitor(
+        repo, clock, WS, MonitorSettings(name="Old", url="https://old.dev")
+    )
+    await set_paused(repo, clock, WS, hidden.id, True)
     prober.will_return(URL, DOWN, DOWN)
     for _ in range(2):
         await tick(ctx, 60)
-    page = await status_page(repo, clock)
+    page = await status_page(repo, clock, WS)
     assert page.overall is Overall.PARTIAL_OUTAGE
     assert [o.monitor.settings.name for o in page.monitors] == ["API", "Web"]  # ties by name
     [incident] = page.incidents
@@ -164,11 +169,11 @@ async def test_status_page_shows_active_monitors_and_overall_state_us06(ctx: Ctx
 
 async def test_latency_series_us07(ctx: Ctx) -> None:
     repo, _, _, clock = ctx
-    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    m = await create_monitor(repo, clock, WS, MonitorSettings(name="API", url=URL))
     for _ in range(120):  # two hours of checks at the fake prober's default 100 ms
         await tick(ctx, 60)
-    day = await latency_series(repo, clock, m.id, "24h")
-    week = await latency_series(repo, clock, m.id, "7d")
+    day = await latency_series(repo, clock, WS, m.id, "24h")
+    week = await latency_series(repo, clock, WS, m.id, "7d")
     assert (len(day), len(week)) == (24, 28)
     assert [b.p50 for b in day[-2:]] == [100, 100]
     assert day[0].p50 is None

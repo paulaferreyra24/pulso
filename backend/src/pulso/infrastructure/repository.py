@@ -61,7 +61,15 @@ def _to_monitor(r: RowMapping) -> Monitor:
         failing_since=r["failing_since"],
         failing_cause=Outcome(r["failing_cause"]) if r["failing_cause"] else None,
     )
-    return Monitor(r["id"], settings, state, r["paused"], r["next_check_at"], r["created_at"])
+    return Monitor(
+        r["id"],
+        r["workspace_id"],
+        settings,
+        state,
+        r["paused"],
+        r["next_check_at"],
+        r["created_at"],
+    )
 
 
 def _to_incident(r: RowMapping) -> Incident:
@@ -79,6 +87,7 @@ class SqlMonitorRepository:
             await conn.execute(
                 insert(monitors).values(
                     id=monitor.id,
+                    workspace_id=monitor.workspace_id,
                     paused=monitor.paused,
                     next_check_at=monitor.next_check_at,
                     created_at=monitor.created_at,
@@ -96,10 +105,12 @@ class SqlMonitorRepository:
             )
         return _to_monitor(row) if row else None
 
-    async def list_all(self) -> list[Monitor]:
+    async def list_all(self, workspace_id: UUID) -> list[Monitor]:
         async with self.engine.connect() as conn:
             rows = await conn.execute(
-                select(monitors).where(ACTIVE).order_by(monitors.c.created_at, monitors.c.name)
+                select(monitors)
+                .where(ACTIVE, monitors.c.workspace_id == workspace_id)
+                .order_by(monitors.c.created_at, monitors.c.name)
             )
             return [_to_monitor(r) for r in rows.mappings()]
 
