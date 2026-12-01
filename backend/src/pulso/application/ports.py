@@ -1,0 +1,68 @@
+"""Interfaces the use cases need. Adapters in infrastructure/ implement them."""
+
+from datetime import datetime
+from typing import Protocol
+from uuid import UUID
+
+from pulso.application.models import Incident, Monitor
+from pulso.domain.check import CheckResult, Probe
+from pulso.domain.incident import Event, MonitorState
+from pulso.domain.monitor import MonitorSettings
+from pulso.domain.uptime import Interval
+
+
+class Clock(Protocol):
+    def now(self) -> datetime: ...
+
+
+class Prober(Protocol):
+    async def probe(self, settings: MonitorSettings) -> Probe:
+        """Performs one request. Never raises for network problems: they are a Probe.error."""
+        ...
+
+
+class Notifier(Protocol):
+    async def notify(self, monitor: Monitor, event: Event) -> None: ...
+
+
+class MonitorRepository(Protocol):
+    async def add(self, monitor: Monitor) -> None: ...
+
+    async def get(self, monitor_id: UUID) -> Monitor | None: ...
+
+    async def list_all(self) -> list[Monitor]: ...
+
+    async def update_settings(
+        self, monitor_id: UUID, settings: MonitorSettings, next_check_at: datetime
+    ) -> None: ...
+
+    async def set_paused(self, monitor_id: UUID, paused: bool, now: datetime) -> None:
+        """Also opens or closes the pause interval used by uptime (US-02 AC1)."""
+        ...
+
+    async def delete(self, monitor_id: UUID) -> None: ...
+
+    async def claim_due(self, now: datetime, limit: int) -> list[Monitor]:
+        """Atomically takes up to `limit` due, unpaused monitors and moves each one's
+        `next_check_at` to `now + interval`, so no other worker takes it (ADR-0002)."""
+        ...
+
+    async def record_check(
+        self, monitor_id: UUID, result: CheckResult, state: MonitorState, events: list[Event]
+    ) -> None:
+        """Stores the check, the new state and opens/resolves incidents, in one transaction."""
+        ...
+
+    async def incidents(self, monitor_id: UUID, since: datetime) -> list[Incident]:
+        """Incidents that were open at any time after `since`, newest first."""
+        ...
+
+    async def latencies(self, monitor_id: UUID, since: datetime) -> list[float]:
+        """Latency of successful checks after `since`."""
+        ...
+
+    async def checks(self, monitor_id: UUID, limit: int) -> list[CheckResult]:
+        """Most recent checks first."""
+        ...
+
+    async def pauses(self, monitor_id: UUID, since: datetime) -> list[Interval]: ...

@@ -1,0 +1,138 @@
+"""In-memory implementations of the ports, for use-case tests (CLAUDE.md §4).
+
+They follow the same contract as the PostgreSQL adapter, which the integration tests check.
+"""
+
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from pulso.application.models import Incident, Monitor
+from pulso.domain.check import CheckResult, Probe
+from pulso.domain.incident import Event, IncidentOpened, IncidentResolved, MonitorState
+from pulso.domain.monitor import MonitorSettings
+from pulso.domain.uptime import Interval
+
+
+class FakeClock:
+    def __init__(self, start: datetime | None = None) -> None:
+        self.current = start or datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+    def now(self) -> datetime:
+        return self.current
+
+    def advance(self, **kw: float) -> None:
+        self.current += timedelta(**kw)
+
+
+class FakeProber:
+    """Returns queued probes per URL; a plain 200 when the queue is empty."""
+
+    def __init__(self) -> None:
+        self.queued: dict[str, list[Probe]] = {}
+        self.calls: list[str] = []
+
+    def will_return(self, url: str, *probes: Probe) -> None:
+        self.queued.setdefault(url, []).extend(probes)
+
+    async def probe(self, settings: MonitorSettings) -> Probe:
+        self.calls.append(settings.url)
+        queue = self.queued.get(settings.url)
+        return queue.pop(0) if queue else Probe(latency_ms=100, status_code=200)
+
+
+@dataclass
+class FakeNotifier:
+    sent: list[tuple[UUID, Event]] = field(default_factory=list)
+    broken: bool = False
+
+    async def notify(self, monitor: Monitor, event: Event) -> None:
+        if self.broken:
+            raise ConnectionError("SMTP down")
+        self.sent.append((monitor.id, event))
+
+
+class InMemoryMonitorRepository:
+    def __init__(self) -> None:
+        self.monitors: dict[UUID, Monitor] = {}
+        self.results: dict[UUID, list[CheckResult]] = {}
+        self.incident_rows: list[Incident] = []
+        self.pause_rows: dict[UUID, list[Interval]] = {}
+
+    async def add(self, monitor: Monitor) -> None:
+        self.monitors[monitor.id] = monitor
+
+    async def get(self, monitor_id: UUID) -> Monitor | None:
+        return self.monitors.get(monitor_id)
+
+    async def list_all(self) -> list[Monitor]:
+        return sorted(self.monitors.values(), key=lambda m: m.created_at)
+
+    async def update_settings(
+        self, monitor_id: UUID, settings: MonitorSettings, next_check_at: datetime
+    ) -> None:
+        m = self.monitors[monitor_id]
+        self.monitors[monitor_id] = replace(m, settings=settings, next_check_at=next_check_at)
+
+    async def set_paused(self, monitor_id: UUID, paused: bool, now: datetime) -> None:
+        m = self.monitors[monitor_id]
+        rows = self.pause_rows.setdefault(monitor_id, [])
+        if paused:
+            rows.append(Interval(now))
+        elif rows and rows[-1].end is None:
+            rows[-1] = Interval(rows[-1].start, now)
+        next_at = m.next_check_at if paused else now
+        self.monitors[monitor_id] = replace(m, paused=paused, next_check_at=next_at)
+
+    async def delete(self, monitor_id: UUID) -> None:
+        del self.monitors[monitor_id]
+
+    async def claim_due(self, now: datetime, limit: int) -> list[Monitor]:
+        due = sorted(
+            (m for m in self.monitors.values() if not m.paused and m.next_check_at <= now),
+            key=lambda m: m.next_check_at,
+        )[:limit]
+        for m in due:
+            nxt = now + timedelta(seconds=m.settings.interval_s)
+            self.monitors[m.id] = replace(m, next_check_at=nxt)
+        return due
+
+    async def record_check(
+        self, monitor_id: UUID, result: CheckResult, state: MonitorState, events: list[Event]
+    ) -> None:
+        self.results.setdefault(monitor_id, []).append(result)
+        self.monitors[monitor_id] = replace(self.monitors[monitor_id], state=state)
+        for e in events:
+            if isinstance(e, IncidentOpened):
+                self.incident_rows.append(
+                    Incident(
+                        UUID(int=len(self.incident_rows) + 1),
+                        monitor_id,
+                        e.started_at,
+                        None,
+                        e.cause,
+                    )
+                )
+            elif isinstance(e, IncidentResolved):
+                for i, inc in enumerate(self.incident_rows):
+                    if inc.monitor_id == monitor_id and inc.resolved_at is None:
+                        self.incident_rows[i] = replace(inc, resolved_at=e.resolved_at)
+
+    async def incidents(self, monitor_id: UUID, since: datetime) -> list[Incident]:
+        rows = [
+            i
+            for i in self.incident_rows
+            if i.monitor_id == monitor_id and (i.resolved_at is None or i.resolved_at > since)
+        ]
+        return sorted(rows, key=lambda i: i.started_at, reverse=True)
+
+    async def latencies(self, monitor_id: UUID, since: datetime) -> list[float]:
+        return [
+            r.latency_ms for r in self.results.get(monitor_id, []) if r.ok and r.checked_at > since
+        ]
+
+    async def checks(self, monitor_id: UUID, limit: int) -> list[CheckResult]:
+        return list(reversed(self.results.get(monitor_id, [])))[:limit]
+
+    async def pauses(self, monitor_id: UUID, since: datetime) -> list[Interval]:
+        return [p for p in self.pause_rows.get(monitor_id, []) if p.end is None or p.end > since]
