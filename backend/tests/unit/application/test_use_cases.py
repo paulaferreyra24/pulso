@@ -119,3 +119,24 @@ async def test_unknown_monitor(ctx: Ctx) -> None:
         await monitor_overview(repo, clock, uuid4())
     with pytest.raises(MonitorNotFound):
         await delete_monitor(repo, uuid4())
+
+
+async def test_time_before_the_first_check_is_not_counted_as_up_adr_0003(ctx: Ctx) -> None:
+    """Found running the system: a monitor down from its first check showed ~4 % uptime."""
+    repo, prober, _, clock = ctx
+    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    clock.advance(minutes=10)  # the worker was not running yet: nothing is known
+    prober.will_return(URL, DOWN, DOWN, DOWN)
+    for _ in range(3):
+        await tick(ctx, 60)
+    ov = await monitor_overview(repo, clock, m.id)
+    assert ov.uptime_24h == "0.00"
+
+
+async def test_a_monitor_never_checked_has_no_uptime(ctx: Ctx) -> None:
+    repo, _, _, clock = ctx
+    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    clock.advance(hours=1)
+    ov = await monitor_overview(repo, clock, m.id)
+    assert ov.uptime_24h == "—"
+    assert set(ov.daily) == {None}

@@ -242,3 +242,10 @@ class SqlMonitorRepository:
                 )
             )
             return [Interval(r.started_at, r.ended_at) for r in rows]
+
+    async def first_check_at(self, monitor_id: UUID) -> datetime | None:
+        async with self.engine.connect() as conn:
+            first: datetime | None = await conn.scalar(
+                select(func.min(checks.c.checked_at)).where(checks.c.monitor_id == monitor_id)
+            )
+            return first
