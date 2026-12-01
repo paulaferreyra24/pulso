@@ -1,4 +1,6 @@
 import "server-only";
+import { redirect } from "next/navigation";
+import { getToken } from "@/lib/session";
 
 /**
  * Typed client for the Pulso API. Server-side only (ADR-0004): the browser never talks to
@@ -6,6 +8,9 @@ import "server-only";
  */
 
 const API_URL = process.env.PULSO_API_URL ?? "http://localhost:8000";
+
+/** Public URL of the API, used only to show badge snippets to the user. */
+export const PUBLIC_API_URL = process.env.PULSO_PUBLIC_API_URL ?? API_URL;
 
 export type MonitorStatus = "unknown" | "up" | "down" | "paused";
 
@@ -58,7 +63,26 @@ export interface LatencyBucket {
   samples: number;
 }
 
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  alert_email: string | null;
+  telegram_chat_id: string | null;
+}
+
+export interface Me {
+  email: string;
+  workspace: Workspace;
+}
+
+export interface Session {
+  token: string;
+  expires_at: string;
+}
+
 export interface StatusPage {
+  workspace_name: string;
   overall: "operational" | "partial_outage" | "major_outage";
   monitors: {
     id: string;
@@ -80,17 +104,32 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+/**
+ * `auth: "session"` sends the cookie's token and sends the user to /login on 401.
+ * `auth: "none"` is for public endpoints and for sign-in itself.
+ */
+async function call<T>(
+  path: string,
+  init?: RequestInit & { auth?: "session" | "none" },
+): Promise<T> {
+  const { auth = "session", ...rest } = init ?? {};
+  const token = auth === "session" ? await getToken() : undefined;
+  if (auth === "session" && !token) redirect("/login");
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
-      ...init,
-      headers: { "content-type": "application/json", ...init?.headers },
+      ...rest,
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...rest.headers,
+      },
       cache: "no-store",
     });
   } catch {
     throw new ApiError(503, "The Pulso API is not reachable. Is it running?");
   }
+  if (res.status === 401 && auth === "session") redirect("/login");
   if (res.status === 204) return undefined as T;
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {
@@ -109,7 +148,16 @@ export const api = {
   checks: (id: string, limit = 20) => call<Check[]>(`/monitors/${id}/checks?limit=${limit}`),
   latency: (id: string, window: "24h" | "7d") =>
     call<LatencyBucket[]>(`/monitors/${id}/latency?window=${window}`),
-  status: () => call<StatusPage>("/status"),
+  status: (slug: string) =>
+    call<StatusPage>(`/status/${encodeURIComponent(slug)}`, { auth: "none" }),
+  me: () => call<Me>("/me"),
+  signUp: (body: { email: string; password: string; workspace_name: string }) =>
+    call<Session>("/auth/signup", { method: "POST", body: JSON.stringify(body), auth: "none" }),
+  logIn: (body: { email: string; password: string }) =>
+    call<Session>("/auth/login", { method: "POST", body: JSON.stringify(body), auth: "none" }),
+  logOut: () => call<void>("/auth/logout", { method: "POST" }),
+  updateWorkspace: (body: Omit<Workspace, "id">) =>
+    call<Workspace>("/workspace", { method: "PUT", body: JSON.stringify(body) }),
   create: (body: Record<string, unknown>) =>
     call<Monitor>("/monitors", { method: "POST", body: JSON.stringify(body) }),
   pause: (id: string) => call<Monitor>(`/monitors/${id}/pause`, { method: "POST" }),

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { IncidentList } from "@/components/IncidentList";
 import { UptimeBars } from "@/components/UptimeBars";
@@ -15,15 +16,19 @@ const BANNER: Record<StatusPage["overall"], string> = {
 };
 
 /** Public status page (US-06). Shows names and history, never URLs (see the API). */
-async function PublicStatus() {
+async function PublicStatus({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
   let page: StatusPage;
   try {
-    page = await api.status();
+    page = await api.status(slug);
   } catch (e) {
+    if (!(e instanceof ApiError)) throw e; // let redirect() and notFound() through
+    if (e.status === 404) notFound();
     return <ErrorNote message={e instanceof ApiError ? e.message : "Status unavailable."} />;
   }
   return (
     <div className="space-y-6">
+      <h1 className="text-2xl font-semibold tracking-tight">{page.workspace_name} status</h1>
       <div className={`rounded-xl px-6 py-5 ${BANNER[page.overall]}`}>
         <p className="text-lg font-semibold">{OVERALL_LABELS[page.overall]}</p>
         <p className="text-sm opacity-90">
@@ -59,19 +64,19 @@ async function PublicStatus() {
   );
 }
 
-export default function StatusPageRoute() {
+export default function StatusPageRoute(props: PageProps<"/s/[slug]">) {
   return (
-    <div className="mx-auto max-w-3xl">
-      <h1 className="mb-6 text-2xl font-semibold tracking-tight">Service status</h1>
+    <div>
       <Suspense
         fallback={
           <div className="space-y-6">
+            <Skeleton className="h-8 w-64" />
             <Skeleton className="h-20" />
             <Skeleton className="h-72" />
           </div>
         }
       >
-        <PublicStatus />
+        <PublicStatus params={props.params} />
       </Suspense>
       <p className="mt-8 text-center text-xs text-muted">
         Uptime is computed from incidents and truncated, never rounded up. Powered by Pulso.

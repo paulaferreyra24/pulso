@@ -9,6 +9,7 @@ async function MonitorTable() {
   try {
     monitors = await api.monitors();
   } catch (e) {
+    if (!(e instanceof ApiError)) throw e; // let redirect() and notFound() through
     return <ErrorNote message={e instanceof ApiError ? e.message : "Could not load monitors."} />;
   }
   if (monitors.length === 0) {
