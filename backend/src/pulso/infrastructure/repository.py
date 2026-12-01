@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import RowMapping, and_, func, insert, or_, select, update
+from sqlalchemy import RowMapping, and_, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pulso.application.models import Incident, Monitor
@@ -12,6 +12,7 @@ from pulso.domain.check import CheckResult, Outcome
 from pulso.domain.incident import Event, IncidentOpened, IncidentResolved, MonitorState, Status
 from pulso.domain.monitor import MonitorSettings, StatusRange
 from pulso.domain.uptime import Interval
+from pulso.infrastructure.outbox import queue_alerts
 from pulso.infrastructure.tables import checks, incidents, monitors, pauses
 
 ACTIVE = monitors.c.deleted_at.is_(None)
@@ -138,11 +139,11 @@ class SqlMonitorRepository:
                 values["next_check_at"] = now  # check right after resuming
             await conn.execute(update(monitors).where(monitors.c.id == monitor_id).values(values))
 
-    async def delete(self, monitor_id: UUID) -> None:
+    async def delete(self, monitor_id: UUID, now: datetime) -> None:
         # Soft delete: history stays for 30 days (US-02 AC2); a purge job removes it later.
         async with self.engine.begin() as conn:
             await conn.execute(
-                update(monitors).where(monitors.c.id == monitor_id).values(deleted_at=func.now())
+                update(monitors).where(monitors.c.id == monitor_id).values(deleted_at=now)
             )
 
     async def claim_due(self, now: datetime, limit: int) -> list[Monitor]:
@@ -203,6 +204,8 @@ class SqlMonitorRepository:
                         )
                         .values(resolved_at=e.resolved_at)
                     )
+                # Same transaction as the incident: an alert is never lost or invented (ADR-0006).
+                await queue_alerts(conn, monitor_id, e, result.checked_at)
 
     async def incidents(self, monitor_id: UUID, since: datetime) -> list[Incident]:
         async with self.engine.connect() as conn:
@@ -264,3 +267,10 @@ class SqlMonitorRepository:
                 select(func.min(checks.c.checked_at)).where(checks.c.monitor_id == monitor_id)
             )
             return first
+
+    async def purge_deleted(self, deleted_before: datetime) -> int:
+        async with self.engine.begin() as conn:
+            result = await conn.execute(
+                delete(monitors).where(monitors.c.deleted_at < deleted_before)
+            )
+            return result.rowcount  # history goes with it: ON DELETE CASCADE

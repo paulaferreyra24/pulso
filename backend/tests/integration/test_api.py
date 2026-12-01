@@ -11,7 +11,7 @@ from pulso.api.app import create_app
 from pulso.application.use_cases import run_due_checks
 from pulso.domain.check import Probe, ProbeError
 from pulso.infrastructure.repository import SqlMonitorRepository
-from tests.fakes import FakeClock, FakeHasher, FakeNotifier, FakeProber
+from tests.fakes import FakeClock, FakeHasher, FakeProber
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 SITE = {"name": "Portfolio", "url": "https://paula.dev"}
@@ -177,7 +177,7 @@ async def _outage(engine: AsyncEngine, clock: FakeClock, url: str, rounds: int) 
     prober.will_return(url, down, down, Probe(95, status_code=200))
     repo = SqlMonitorRepository(engine)
     for _ in range(rounds):
-        await run_due_checks(repo, prober, FakeNotifier(), clock)
+        await run_due_checks(repo, prober, clock)
         clock.advance(seconds=60)
 
 

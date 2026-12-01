@@ -6,8 +6,28 @@ from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from pulso.application.models import Monitor, Overview, PublicIncident, StatusPage
-from pulso.application.ports import Clock, MonitorRepository, Notifier, Prober
+from pulso.application.models import (
+    Monitor,
+    Overview,
+    PendingAlert,
+    PublicIncident,
+    StatusPage,
+)
+from pulso.application.ports import (
+    AccountRepository,
+    AlertChannel,
+    AlertOutbox,
+    Clock,
+    MonitorRepository,
+    Prober,
+)
+from pulso.domain.alerts import (
+    AlertMessage,
+    render_opened,
+    render_resolved,
+    retry_delay,
+    should_give_up,
+)
 from pulso.domain.check import CheckResult, evaluate
 from pulso.domain.incident import MonitorState, transition
 from pulso.domain.latency import LatencyBucket, bucketize, summarize
@@ -71,9 +91,11 @@ async def set_paused(
     return replace(current, paused=paused)
 
 
-async def delete_monitor(repo: MonitorRepository, workspace_id: UUID, monitor_id: UUID) -> None:
+async def delete_monitor(
+    repo: MonitorRepository, clock: Clock, workspace_id: UUID, monitor_id: UUID
+) -> None:
     await _require(repo, workspace_id, monitor_id)
-    await repo.delete(monitor_id)
+    await repo.delete(monitor_id, clock.now())
 
 
 # ── Running checks (US-03, US-04, US-05) ─────────────────────────────────────
@@ -82,7 +104,6 @@ async def delete_monitor(repo: MonitorRepository, workspace_id: UUID, monitor_id
 async def run_due_checks(
     repo: MonitorRepository,
     prober: Prober,
-    notifier: Notifier,
     clock: Clock,
     batch: int = 50,
     concurrency: int = 20,
@@ -97,13 +118,8 @@ async def run_due_checks(
         result = evaluate(monitor.settings, probe, clock.now())
         s = monitor.settings
         state, events = transition(monitor.state, result, s.failure_threshold, s.recovery_threshold)
+        # Alerts are queued in the same transaction; deliver_alerts sends them (ADR-0006).
         await repo.record_check(monitor.id, result, state, events)
-        for event in events:
-            try:
-                await notifier.notify(monitor, event)
-            except Exception:
-                # An alert channel being down must never lose the check (it is already saved).
-                log.exception("notification failed for monitor %s", monitor.id)
 
     await asyncio.gather(*(check(m) for m in due))
     return len(due)
@@ -207,3 +223,62 @@ async def badge_uptime(repo: MonitorRepository, clock: Clock, monitor_id: UUID) 
     pauses = await repo.pauses(monitor_id, start)
     intervals = [Interval(i.started_at, i.resolved_at) for i in incidents]
     return as_percent(uptime_ratio(intervals, start, now, pauses))
+
+
+# ── Alert delivery (US-05, ADR-0006) ─────────────────────────────────────────
+
+ALERT_LEASE = timedelta(minutes=5)
+
+
+def _render(alert: PendingAlert) -> AlertMessage:
+    if alert.kind == "opened":
+        assert alert.cause is not None  # opened alerts always carry their cause
+        return render_opened(alert.monitor_name, alert.url, alert.started_at, alert.cause)
+    assert alert.resolved_at is not None  # resolved alerts always carry their end time
+    return render_resolved(alert.monitor_name, alert.url, alert.started_at, alert.resolved_at)
+
+
+async def deliver_alerts(
+    outbox: AlertOutbox,
+    channels: dict[str, AlertChannel],
+    clock: Clock,
+    batch: int = 50,
+) -> tuple[int, int]:
+    """Sends due alerts once each; failures are retried with backoff. Returns (sent, failed)."""
+    sent = failed = 0
+    for alert in await outbox.claim_due(clock.now(), batch, ALERT_LEASE):
+        attempts = alert.attempts + 1
+        channel = channels.get(alert.channel)
+        try:
+            if channel is None:
+                raise RuntimeError(f"{alert.channel} alerts are not configured on this server")
+            await channel.send(alert.destination, _render(alert))
+        except Exception as exc:
+            failed += 1
+            error = f"{type(exc).__name__}: {exc}"[:500]
+            log.warning(
+                "alert %s via %s failed (attempt %d): %s", alert.id, alert.channel, attempts, error
+            )
+            if should_give_up(attempts) or channel is None:
+                await outbox.mark_failed(alert.id, attempts, clock.now(), error)
+            else:
+                await outbox.mark_retry(
+                    alert.id, attempts, clock.now() + retry_delay(attempts), error
+                )
+            continue
+        await outbox.mark_sent(alert.id, clock.now())
+        sent += 1
+    return sent, failed
+
+
+# ── Housekeeping ─────────────────────────────────────────────────────────────
+
+DELETED_RETENTION = timedelta(days=30)
+
+
+async def purge(repo: MonitorRepository, accounts: AccountRepository, clock: Clock) -> int:
+    """Drops monitors deleted over 30 days ago (US-02 AC2) and expired sessions."""
+    now = clock.now()
+    removed = await repo.purge_deleted(now - DELETED_RETENTION)
+    await accounts.purge_expired_sessions(now)
+    return removed

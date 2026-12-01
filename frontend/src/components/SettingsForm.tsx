@@ -51,7 +51,8 @@ export function SettingsForm({ workspace }: { workspace: Workspace }) {
             className={inputClass}
           />
           <span className="text-xs text-muted">
-            Message the Pulso bot, then paste the chat id it replies with.
+            Start a chat with this server&apos;s Telegram bot, then paste your chat id (you can
+            get it from @userinfobot).
           </span>
         </label>
       </fieldset>

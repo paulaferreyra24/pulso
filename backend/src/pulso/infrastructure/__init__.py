@@ -1,1 +1,1 @@
-"""Adapters: PostgreSQL, HTTP prober, notifiers."""
+"""Adapters: PostgreSQL, HTTP prober, alert channels."""

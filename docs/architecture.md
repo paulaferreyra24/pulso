@@ -50,8 +50,20 @@ worker loop
        ├─ evaluate(monitor, probe)          domain: Probe → CheckResult (outcome)
        ├─ transition(state, result, now)    domain: new MonitorState + events
        ├─ repo.save(result, state, events)  one transaction; schedules next_check_at
-       └─ notifier.send(events)             IncidentOpened / IncidentResolved
+       └─ (alerts queued in that same transaction, one row per channel)
+
+deliver_alerts(now)                        same worker, after each round (ADR-0006)
+  ├─ outbox.claim_due(now, lease)          SKIP LOCKED + 5 min lease
+  ├─ channel.send(destination, message)    SMTP or Telegram; message rendered in the domain
+  └─ mark_sent | mark_retry(backoff) | mark_failed (after 8 attempts)
 ```
+
+## Accounts and isolation
+
+Email + password (Argon2id), opaque session tokens stored as SHA-256, one workspace per
+account ([ADR-0005](adr/0005-accounts-and-sessions.md)). Every monitor use case receives the
+caller's workspace; another workspace's monitor is a 404. Public routes: `/status/{slug}` and
+`/badge/{monitor_id}.svg`.
 
 ## Incident state machine (domain)
 

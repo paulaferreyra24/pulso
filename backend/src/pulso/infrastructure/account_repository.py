@@ -142,3 +142,8 @@ class SqlAccountRepository:
             if _unique_violation(e, "slug"):
                 raise SlugTaken() from e
             raise
+
+    async def purge_expired_sessions(self, now: datetime) -> int:
+        async with self.engine.begin() as conn:
+            result = await conn.execute(delete(sessions).where(sessions.c.expires_at <= now))
+            return result.rowcount

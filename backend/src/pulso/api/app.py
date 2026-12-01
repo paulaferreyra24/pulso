@@ -198,8 +198,8 @@ def _routes(app: FastAPI) -> None:
         return MonitorOut.of(await uc.set_paused(repo, clock, me.workspace.id, monitor_id, False))
 
     @app.delete("/monitors/{monitor_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["monitors"])
-    async def delete(monitor_id: UUID, me: Me, repo: Repo) -> None:
-        await uc.delete_monitor(repo, me.workspace.id, monitor_id)
+    async def delete(monitor_id: UUID, me: Me, repo: Repo, clock: Clk) -> None:
+        await uc.delete_monitor(repo, clock, me.workspace.id, monitor_id)
 
     @app.get("/monitors/{monitor_id}/checks", tags=["history"])
     async def checks(
