@@ -88,7 +88,7 @@ async def test_incidents_open_and_resolve(repo: SqlMonitorRepository) -> None:
     [resolved] = await repo.incidents(m.id, NOW - timedelta(days=1))
     assert resolved.resolved_at == later
     assert [c.outcome for c in await repo.checks(m.id, 10)] == [Outcome.UP, Outcome.TIMEOUT]
-    assert await repo.latencies(m.id, NOW - timedelta(days=1)) == [120.0]
+    assert await repo.latency_samples(m.id, NOW - timedelta(days=1)) == [(later, 120.0)]
 
 
 async def test_database_forbids_two_open_incidents_for_one_monitor(

@@ -5,14 +5,21 @@ No authentication yet: accounts arrive in milestone M4 (US-09). Do not expose pu
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Query, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from pulso.api.schemas import CheckOut, MonitorIn, MonitorOut, OverviewOut
+from pulso.api.schemas import (
+    CheckOut,
+    LatencyBucketOut,
+    MonitorIn,
+    MonitorOut,
+    OverviewOut,
+    StatusPageOut,
+)
 from pulso.application import use_cases as uc
 from pulso.application.ports import Clock, MonitorRepository
 from pulso.domain.monitor import InvalidMonitor
@@ -114,6 +121,18 @@ def _routes(app: FastAPI) -> None:
     @app.get("/monitors/{monitor_id}/overview", tags=["history"])
     async def overview(monitor_id: UUID, repo: Repo, clock: Clk) -> OverviewOut:
         return OverviewOut.of(await uc.monitor_overview(repo, clock, monitor_id))
+
+    @app.get("/monitors/{monitor_id}/latency", tags=["history"])
+    async def latency(
+        monitor_id: UUID, repo: Repo, clock: Clk, window: Literal["24h", "7d"] = "24h"
+    ) -> list[LatencyBucketOut]:
+        series = await uc.latency_series(repo, clock, monitor_id, window)
+        return [LatencyBucketOut.of(b) for b in series]
+
+    @app.get("/status", tags=["public"])
+    async def public_status(repo: Repo, clock: Clk) -> StatusPageOut:
+        """Public status page data (US-06). Contains no monitor URLs or settings."""
+        return StatusPageOut.of(await uc.status_page(repo, clock))
 
 
 app = create_app()

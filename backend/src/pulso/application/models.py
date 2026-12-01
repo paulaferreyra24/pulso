@@ -8,6 +8,7 @@ from pulso.domain.check import CheckResult, Outcome
 from pulso.domain.incident import MonitorState
 from pulso.domain.latency import LatencySummary
 from pulso.domain.monitor import MonitorSettings
+from pulso.domain.status_page import Overall
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,21 @@ class Incident:
 class StoredCheck:
     monitor_id: UUID
     result: CheckResult
+
+
+@dataclass(frozen=True, slots=True)
+class PublicIncident:
+    """An incident as shown on a public page: the monitor's name, never its URL."""
+
+    monitor_name: str
+    incident: Incident
+
+
+@dataclass(frozen=True, slots=True)
+class StatusPage:
+    overall: Overall
+    monitors: list["Overview"]
+    incidents: list[PublicIncident]
 
 
 @dataclass(frozen=True, slots=True)

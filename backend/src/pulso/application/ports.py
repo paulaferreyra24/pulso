@@ -57,8 +57,10 @@ class MonitorRepository(Protocol):
         """Incidents that were open at any time after `since`, newest first."""
         ...
 
-    async def latencies(self, monitor_id: UUID, since: datetime) -> list[float]:
-        """Latency of successful checks after `since`."""
+    async def latency_samples(
+        self, monitor_id: UUID, since: datetime
+    ) -> list[tuple[datetime, float]]:
+        """(checked_at, latency_ms) of successful checks after `since`, oldest first."""
         ...
 
     async def checks(self, monitor_id: UUID, limit: int) -> list[CheckResult]:

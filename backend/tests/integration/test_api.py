@@ -91,3 +91,32 @@ async def test_history_after_an_outage_us03_us04(
 async def test_unknown_monitor_is_404(api: httpx.AsyncClient) -> None:
     r = await api.get("/monitors/00000000-0000-0000-0000-000000000000/overview")
     assert r.status_code == 404
+
+
+async def test_public_status_page_hides_urls_us06(
+    api: httpx.AsyncClient, engine: AsyncEngine, clock: FakeClock
+) -> None:
+    await api.post("/monitors", json=SITE)
+    await api.post("/monitors", json={"name": "API", "url": "https://api.internal.example"})
+    prober = FakeProber()
+    down = Probe(latency_ms=10_000, error=ProbeError.CONNECTION)
+    prober.will_return("https://api.internal.example", down, down)
+    repo = SqlMonitorRepository(engine)
+    for _ in range(2):
+        await run_due_checks(repo, prober, FakeNotifier(), clock)
+        clock.advance(seconds=60)
+
+    r = await api.get("/status")
+    page = r.json()
+    assert page["overall"] == "partial_outage"
+    assert [m["name"] for m in page["monitors"]] == ["API", "Portfolio"]  # ties by name
+    assert page["incidents"][0]["monitor_name"] == "API"
+    assert "internal.example" not in r.text
+    assert "paula.dev" not in r.text
+
+
+async def test_latency_series_endpoint_us07(api: httpx.AsyncClient) -> None:
+    mid = (await api.post("/monitors", json=SITE)).json()["id"]
+    assert len((await api.get(f"/monitors/{mid}/latency")).json()) == 24
+    assert len((await api.get(f"/monitors/{mid}/latency?window=7d")).json()) == 28
+    assert (await api.get(f"/monitors/{mid}/latency?window=1y")).status_code == 422
