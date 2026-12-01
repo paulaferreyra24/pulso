@@ -7,7 +7,8 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from pulso.application.models import Incident, Monitor, Principal, Workspace
+from pulso.application.models import Incident, Monitor, PendingAlert, Principal, Workspace
+from pulso.domain.alerts import AlertMessage
 from pulso.domain.check import CheckResult, Probe
 from pulso.domain.incident import Event, IncidentOpened, IncidentResolved, MonitorState
 from pulso.domain.monitor import MonitorSettings
@@ -42,14 +43,17 @@ class FakeProber:
 
 
 @dataclass
-class FakeNotifier:
-    sent: list[tuple[UUID, Event]] = field(default_factory=list)
-    broken: bool = False
+class FakeChannel:
+    """Records what it sends; fails the first `failures` sends."""
 
-    async def notify(self, monitor: Monitor, event: Event) -> None:
-        if self.broken:
+    sent: list[tuple[str, AlertMessage]] = field(default_factory=list)
+    failures: int = 0
+
+    async def send(self, destination: str, message: AlertMessage) -> None:
+        if self.failures > 0:
+            self.failures -= 1
             raise ConnectionError("SMTP down")
-        self.sent.append((monitor.id, event))
+        self.sent.append((destination, message))
 
 
 class InMemoryMonitorRepository:
@@ -58,6 +62,10 @@ class InMemoryMonitorRepository:
         self.results: dict[UUID, list[CheckResult]] = {}
         self.incident_rows: list[Incident] = []
         self.pause_rows: dict[UUID, list[Interval]] = {}
+        self.deleted_at: dict[UUID, datetime] = {}
+        # Outbox: alert channels per workspace, and the rows record_check queues.
+        self.channels: dict[UUID, list[tuple[str, str]]] = {}
+        self.alert_rows: list[dict[str, object]] = []
 
     async def add(self, monitor: Monitor) -> None:
         self.monitors[monitor.id] = monitor
@@ -87,8 +95,16 @@ class InMemoryMonitorRepository:
         next_at = m.next_check_at if paused else now
         self.monitors[monitor_id] = replace(m, paused=paused, next_check_at=next_at)
 
-    async def delete(self, monitor_id: UUID) -> None:
+    async def delete(self, monitor_id: UUID, now: datetime) -> None:
+        self.deleted_at[monitor_id] = now
         del self.monitors[monitor_id]
+
+    async def purge_deleted(self, deleted_before: datetime) -> int:
+        gone = [m for m, at in self.deleted_at.items() if at < deleted_before]
+        for m in gone:
+            del self.deleted_at[m]
+            self.results.pop(m, None)
+        return len(gone)
 
     async def claim_due(self, now: datetime, limit: int) -> list[Monitor]:
         due = sorted(
@@ -120,6 +136,26 @@ class InMemoryMonitorRepository:
                 for i, inc in enumerate(self.incident_rows):
                     if inc.monitor_id == monitor_id and inc.resolved_at is None:
                         self.incident_rows[i] = replace(inc, resolved_at=e.resolved_at)
+            monitor = self.monitors[monitor_id]
+            for channel, destination in self.channels.get(monitor.workspace_id, []):
+                opened = isinstance(e, IncidentOpened)
+                self.alert_rows.append(
+                    {
+                        "id": len(self.alert_rows) + 1,
+                        "channel": channel,
+                        "destination": destination,
+                        "monitor_id": monitor_id,
+                        "kind": "opened" if opened else "resolved",
+                        "started_at": e.started_at,
+                        "resolved_at": None if opened else e.resolved_at,  # type: ignore[union-attr]
+                        "cause": e.cause if opened else None,  # type: ignore[union-attr]
+                        "attempts": 0,
+                        "next_attempt_at": result.checked_at,
+                        "sent_at": None,
+                        "failed_at": None,
+                        "last_error": None,
+                    }
+                )
 
     async def incidents(self, monitor_id: UUID, since: datetime) -> list[Incident]:
         rows = [
@@ -200,3 +236,58 @@ class InMemoryAccountRepository:
 
     async def update_workspace(self, workspace: Workspace) -> None:
         self.workspaces[workspace.id] = workspace
+
+    async def purge_expired_sessions(self, now: datetime) -> int:
+        expired = [t for t, (_, exp) in self.sessions.items() if exp <= now]
+        for t in expired:
+            del self.sessions[t]
+        return len(expired)
+
+
+class InMemoryOutbox:
+    """Outbox over the fake repository's queued rows, same contract as SqlAlertOutbox."""
+
+    def __init__(self, repo: InMemoryMonitorRepository) -> None:
+        self.repo = repo
+
+    def row(self, alert_id: int) -> dict[str, object]:
+        return next(r for r in self.repo.alert_rows if r["id"] == alert_id)
+
+    async def claim_due(self, now: datetime, limit: int, lease: timedelta) -> list[PendingAlert]:
+        due = [
+            r
+            for r in self.repo.alert_rows
+            if r["sent_at"] is None and r["failed_at"] is None and r["next_attempt_at"] <= now  # type: ignore[operator]
+        ][:limit]
+        claimed = []
+        for r in due:
+            r["next_attempt_at"] = now + lease
+            m = self.repo.monitors[r["monitor_id"]]  # type: ignore[index]
+            claimed.append(
+                PendingAlert(
+                    id=r["id"],  # type: ignore[arg-type]
+                    channel=r["channel"],  # type: ignore[arg-type]
+                    destination=r["destination"],  # type: ignore[arg-type]
+                    monitor_name=m.settings.name,
+                    url=m.settings.url,
+                    kind=r["kind"],  # type: ignore[arg-type]
+                    started_at=r["started_at"],  # type: ignore[arg-type]
+                    resolved_at=r["resolved_at"],  # type: ignore[arg-type]
+                    cause=r["cause"],  # type: ignore[arg-type]
+                    attempts=r["attempts"],  # type: ignore[arg-type]
+                )
+            )
+        return claimed
+
+    async def mark_sent(self, alert_id: int, now: datetime) -> None:
+        self.row(alert_id).update(sent_at=now, last_error=None)
+
+    async def mark_retry(
+        self, alert_id: int, attempts: int, next_attempt_at: datetime, error: str
+    ) -> None:
+        self.row(alert_id).update(
+            attempts=attempts, next_attempt_at=next_attempt_at, last_error=error
+        )
+
+    async def mark_failed(self, alert_id: int, attempts: int, now: datetime, error: str) -> None:
+        self.row(alert_id).update(attempts=attempts, failed_at=now, last_error=error)

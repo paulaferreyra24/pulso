@@ -126,3 +126,28 @@ pauses = Table(
     Column("ended_at", TS),
     Index("ix_pauses_monitor", "monitor_id", "started_at"),
 )
+
+alerts = Table(
+    "alerts",
+    metadata,
+    # Transactional outbox (ADR-0006): written with the incident, sent by deliver_alerts.
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("monitor_id", Uuid, ForeignKey("monitors.id", ondelete="CASCADE"), nullable=False),
+    Column("channel", String(16), nullable=False),
+    Column("destination", Text, nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("started_at", TS, nullable=False),
+    Column("resolved_at", TS),
+    Column("cause", String(32)),
+    Column("created_at", TS, nullable=False),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("next_attempt_at", TS, nullable=False),
+    Column("sent_at", TS),
+    Column("failed_at", TS),
+    Column("last_error", Text),
+    Index(
+        "ix_alerts_due",
+        "next_attempt_at",
+        postgresql_where=text("sent_at IS NULL AND failed_at IS NULL"),
+    ),
+)

@@ -1,10 +1,11 @@
 """Interfaces the use cases need. Adapters in infrastructure/ implement them."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from pulso.application.models import Incident, Monitor, Principal, Workspace
+from pulso.application.models import Incident, Monitor, PendingAlert, Principal, Workspace
+from pulso.domain.alerts import AlertMessage
 from pulso.domain.check import CheckResult, Probe
 from pulso.domain.incident import Event, MonitorState
 from pulso.domain.monitor import MonitorSettings
@@ -21,8 +22,27 @@ class Prober(Protocol):
         ...
 
 
-class Notifier(Protocol):
-    async def notify(self, monitor: Monitor, event: Event) -> None: ...
+class AlertChannel(Protocol):
+    """Sends one rendered alert. Raises on failure; the outbox retries (ADR-0006)."""
+
+    async def send(self, destination: str, message: AlertMessage) -> None: ...
+
+
+class AlertOutbox(Protocol):
+    async def claim_due(self, now: datetime, limit: int, lease: timedelta) -> list[PendingAlert]:
+        """Takes unsent alerts whose retry time has come and hides them for `lease`, so a
+        crashed sender's alerts come back and two senders never take the same one."""
+        ...
+
+    async def mark_sent(self, alert_id: int, now: datetime) -> None: ...
+
+    async def mark_retry(
+        self, alert_id: int, attempts: int, next_attempt_at: datetime, error: str
+    ) -> None: ...
+
+    async def mark_failed(self, alert_id: int, attempts: int, now: datetime, error: str) -> None:
+        """Gives up: the alert stays in the table with its last error, for inspection."""
+        ...
 
 
 class PasswordHasher(Protocol):
@@ -58,6 +78,8 @@ class AccountRepository(Protocol):
 
     async def update_workspace(self, workspace: Workspace) -> None: ...
 
+    async def purge_expired_sessions(self, now: datetime) -> int: ...
+
 
 class MonitorRepository(Protocol):
     async def add(self, monitor: Monitor) -> None: ...
@@ -76,7 +98,9 @@ class MonitorRepository(Protocol):
         """Also opens or closes the pause interval used by uptime (US-02 AC1)."""
         ...
 
-    async def delete(self, monitor_id: UUID) -> None: ...
+    async def delete(self, monitor_id: UUID, now: datetime) -> None:
+        """Soft delete at `now`; purge_deleted removes it after the retention period."""
+        ...
 
     async def claim_due(self, now: datetime, limit: int) -> list[Monitor]:
         """Atomically takes up to `limit` due, unpaused monitors and moves each one's
@@ -86,7 +110,8 @@ class MonitorRepository(Protocol):
     async def record_check(
         self, monitor_id: UUID, result: CheckResult, state: MonitorState, events: list[Event]
     ) -> None:
-        """Stores the check, the new state and opens/resolves incidents, in one transaction."""
+        """Stores the check, the new state, opens/resolves incidents and queues one alert per
+        configured channel of the workspace, all in one transaction (ADR-0006)."""
         ...
 
     async def incidents(self, monitor_id: UUID, since: datetime) -> list[Incident]:
@@ -104,6 +129,10 @@ class MonitorRepository(Protocol):
         ...
 
     async def pauses(self, monitor_id: UUID, since: datetime) -> list[Interval]: ...
+
+    async def purge_deleted(self, deleted_before: datetime) -> int:
+        """Removes monitors (and their history) deleted before the given time (US-02 AC2)."""
+        ...
 
     async def first_check_at(self, monitor_id: UUID) -> datetime | None:
         """Time of the monitor's first check: observation starts there (ADR-0003)."""

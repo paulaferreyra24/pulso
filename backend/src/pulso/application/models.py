@@ -47,6 +47,22 @@ class Monitor:
 
 
 @dataclass(frozen=True, slots=True)
+class PendingAlert:
+    """One outbox row: one incident transition for one channel (ADR-0006)."""
+
+    id: int
+    channel: str  # "email" | "telegram"
+    destination: str
+    monitor_name: str
+    url: str
+    kind: str  # "opened" | "resolved"
+    started_at: datetime
+    resolved_at: datetime | None
+    cause: Outcome | None
+    attempts: int
+
+
+@dataclass(frozen=True, slots=True)
 class Incident:
     id: UUID
     monitor_id: UUID

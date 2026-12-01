@@ -15,7 +15,7 @@ from pulso.domain.check import CheckResult, Outcome, Probe, ProbeError
 from pulso.domain.incident import IncidentOpened, IncidentResolved, MonitorState, Status
 from pulso.domain.monitor import MonitorSettings, StatusRange
 from pulso.infrastructure.repository import SqlMonitorRepository
-from tests.fakes import FakeClock, FakeNotifier, FakeProber
+from tests.fakes import FakeClock, FakeProber
 from tests.integration.conftest import WS_ID
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -117,23 +117,22 @@ async def test_deleted_monitors_disappear_but_keep_history(repo: SqlMonitorRepos
     m = monitor()
     await repo.add(m)
     await repo.record_check(m.id, CheckResult(NOW, Outcome.UP, 50, 200), m.state, [])
-    await repo.delete(m.id)
+    await repo.delete(m.id, NOW)
     assert await repo.get(m.id) is None
     assert await repo.claim_due(NOW, 10) == []
     assert len(await repo.checks(m.id, 10)) == 1  # history kept (US-02 AC2)
 
 
 async def test_full_check_cycle_on_postgres(repo: SqlMonitorRepository) -> None:
-    clock, prober, notifier = FakeClock(NOW), FakeProber(), FakeNotifier()
+    clock, prober = FakeClock(NOW), FakeProber()
     m = await create_monitor(
         repo, clock, WS_ID, MonitorSettings(name="Site", url="https://site.dev")
     )
     down = Probe(latency_ms=10_000, error=ProbeError.DNS)
     prober.will_return("https://site.dev", down, down, Probe(80, status_code=200))
     for _ in range(3):
-        await run_due_checks(repo, prober, notifier, clock)
+        await run_due_checks(repo, prober, clock)
         clock.advance(seconds=60)
-    assert [type(e) for _, e in notifier.sent] == [IncidentOpened, IncidentResolved]
     overview = await monitor_overview(repo, clock, WS_ID, m.id)
     assert overview.monitor.state.status is Status.UP
     assert len(overview.recent_incidents) == 1
