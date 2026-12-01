@@ -75,3 +75,14 @@ def test_resolved_alert_includes_how_long_it_lasted_us05_ac3() -> None:
     m = render_resolved("API", "https://api.dev", T0, T0 + timedelta(minutes=12, seconds=3))
     assert m.subject == "✅ API is back up"
     assert "down for 12 min 3 s" in m.text
+
+
+def test_retry_backoff_doubles_and_is_capped() -> None:
+    from pulso.domain.alerts import MAX_ATTEMPTS, retry_delay, should_give_up
+
+    assert [retry_delay(n).total_seconds() for n in (1, 2, 3, 4)] == [30, 60, 120, 240]
+    assert retry_delay(20) == timedelta(hours=1)
+    assert not should_give_up(MAX_ATTEMPTS - 1)
+    assert should_give_up(MAX_ATTEMPTS)
+    with pytest.raises(ValueError, match="at least 1"):
+        retry_delay(0)

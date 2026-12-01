@@ -60,3 +60,21 @@ def render_resolved(
             f"It was down for {format_duration(resolved_at - started_at)}.\nURL: {url}"
         ),
     )
+
+
+# ── Delivery retries (ADR-0006) ──────────────────────────────────────────────
+
+MAX_ATTEMPTS = 8
+_BASE_DELAY = timedelta(seconds=30)
+_MAX_DELAY = timedelta(hours=1)
+
+
+def retry_delay(attempts: int) -> timedelta:
+    """Exponential backoff after `attempts` failed tries: 30 s, 1 min, 2 min… capped at 1 h."""
+    if attempts < 1:
+        raise ValueError("attempts must be at least 1")
+    return min(_BASE_DELAY * (1 << min(attempts - 1, 20)), _MAX_DELAY)
+
+
+def should_give_up(attempts: int) -> bool:
+    return attempts >= MAX_ATTEMPTS
