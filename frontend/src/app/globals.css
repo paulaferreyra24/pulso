@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-bg: #f7f7f9;
+  --color-card: #ffffff;
+  --color-line: #e7e7ec;
+  --color-fg: #17171c;
+  --color-muted: #6e6e7a;
+  --color-accent: #6d28d9;
+  --color-accent-soft: #f1ecfd;
+  --color-good: #15803d;
+  --color-good-soft: #e8f6ee;
+  --color-warn: #b45309;
+  --color-warn-soft: #fdf3e3;
+  --color-bad: #c2261d;
+  --color-bad-soft: #fdecea;
+  --color-none: #d9d9e0;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+/* Tooltip for uptime bars: pure CSS, works without JavaScript. */
+.bar-tip {
+  position: relative;
+}
+.bar-tip:hover::after,
+.bar-tip:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--color-fg);
+  color: white;
+  pointer-events: none;
+  z-index: 10;
+}

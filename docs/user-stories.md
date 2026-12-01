@@ -46,15 +46,15 @@ As an owner, I want a message when an incident opens and when it resolves, so th
 
 ## Epic 4 — Status page
 
-### US-06 Public status page — `todo`
+### US-06 Public status page — `doing`
 As a visitor, I want to see if a service works right now and how it worked recently.
 
 - AC1: Overall state at the top: all operational, partial outage or major outage.
 - AC2: Per monitor: current state, uptime for 90 days as daily bars, and percentage.
 - AC3: Recent incidents with start, duration and cause.
-- AC4: Available at `/s/<workspace-slug>` without login.
+- AC4: Available at `/s/<workspace-slug>` without login. _(M3 serves it at `/status`; workspace slugs arrive with accounts in M4.)_
 
-### US-07 Response times — `todo`
+### US-07 Response times — `done`
 As an owner, I want response-time charts, so that I notice a service getting slower before it fails.
 
 - AC1: Chart for 24 h and 7 d with median and p95.
