@@ -1,0 +1,1 @@
+"""Check scheduler composition root."""

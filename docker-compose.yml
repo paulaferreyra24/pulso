@@ -1,0 +1,18 @@
+# Local development database. `docker compose up -d db`
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pulso
+      POSTGRES_PASSWORD: pulso-dev-only
+      POSTGRES_DB: pulso
+    ports:
+      - "5433:5432"
+    volumes:
+      - pulso-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulso"]
+      interval: 2s
+      retries: 20
+volumes:
+  pulso-db:
