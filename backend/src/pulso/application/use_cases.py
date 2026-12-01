@@ -112,15 +112,17 @@ async def monitor_overview(repo: MonitorRepository, clock: Clock, monitor_id: UU
     pauses = await repo.pauses(monitor_id, since)
     intervals = [Interval(i.started_at, i.resolved_at) for i in incidents]
 
+    # Before the first check nothing was known, so it is neither up nor down (ADR-0003).
+    observed_from = await repo.first_check_at(monitor_id) or now
+
     def window(days: int) -> str:
-        # Nothing before the monitor existed is "observed".
-        start = max(now - timedelta(days=days), monitor.created_at)
+        start = max(now - timedelta(days=days), observed_from)
         if start >= now:
             return as_percent(None)
         return as_percent(uptime_ratio(intervals, start, now, pauses))
 
-    before_creation = Interval(now - timedelta(days=STATUS_PAGE_DAYS + 1), monitor.created_at)
-    daily = daily_uptime(intervals, STATUS_PAGE_DAYS, now, [*pauses, before_creation])
+    unobserved = Interval(now - timedelta(days=STATUS_PAGE_DAYS + 1), observed_from)
+    daily = daily_uptime(intervals, STATUS_PAGE_DAYS, now, [*pauses, unobserved])
     return Overview(
         monitor=monitor,
         uptime_24h=window(1),

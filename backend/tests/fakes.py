@@ -136,3 +136,7 @@ class InMemoryMonitorRepository:
 
     async def pauses(self, monitor_id: UUID, since: datetime) -> list[Interval]:
         return [p for p in self.pause_rows.get(monitor_id, []) if p.end is None or p.end > since]
+
+    async def first_check_at(self, monitor_id: UUID) -> datetime | None:
+        results = self.results.get(monitor_id)
+        return results[0].checked_at if results else None

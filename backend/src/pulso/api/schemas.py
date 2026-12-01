@@ -25,7 +25,10 @@ class MonitorIn(BaseModel):
     timeout_s: float = DEFAULT_TIMEOUT_S
     expected_status_low: int = 200
     expected_status_high: int = 399
-    keyword: str | None = None
+    keyword: str | None = Field(
+        default=None,
+        description="Text that must appear in the response. Only the first 64 KB are read.",
+    )
     failure_threshold: int = DEFAULT_FAILURE_THRESHOLD
     recovery_threshold: int = DEFAULT_RECOVERY_THRESHOLD
 
