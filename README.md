@@ -3,7 +3,7 @@
 Uptime monitoring with public status pages. Pulso checks your URLs on a schedule, opens an
 incident only when a service is really down, alerts you, and publishes honest uptime numbers.
 
-> **Status:** M3 done — dashboard, monitor detail with latency charts and a public status page, on top of the API and worker. Next: alerts and accounts (M4). See the [roadmap](docs/roadmap.md).
+> **Status:** M4 done — accounts, per-workspace public status pages, uptime badges and email/Telegram alerts. Next: deploy (1.0). See the [roadmap](docs/roadmap.md).
 >
 > The API has no authentication until M4: do not expose it publicly yet.
 
@@ -13,6 +13,12 @@ incident only when a service is really down, alerts you, and publishes honest up
   again after _M_ successes. One dropped request never pages anyone.
 - **Honest uptime.** Computed from incident intervals over a stated window, excluding
   paused time, truncated — 99.999% is shown as 99.99%, never 100% ([ADR-0003](docs/adr/0003-uptime-from-incidents.md)).
+- **Alerts that are never lost.** The alert is written in the same transaction as the incident
+  and delivered from an outbox with retries and backoff, one row per channel, so a failing
+  Telegram never resends the email ([ADR-0006](docs/adr/0006-alert-outbox.md)).
+- **Accounts done carefully.** Argon2id, session tokens stored only as hashes and kept in an
+  httpOnly cookie, no account enumeration, and other workspaces' monitors answer 404
+  ([ADR-0005](docs/adr/0005-accounts-and-sessions.md)).
 - **Exactly-once scheduling without a broker.** PostgreSQL is the queue
   (`FOR UPDATE SKIP LOCKED`), so several workers never check the same monitor twice
   ([ADR-0002](docs/adr/0002-postgres-as-check-queue.md)).
@@ -27,7 +33,7 @@ checked by **import-linter in CI** — a wrong import fails the build. Details i
 ## Run it
 
 ```bash
-docker compose up -d db                 # PostgreSQL on localhost:5433
+docker compose up -d                    # PostgreSQL on :5433, Mailpit (emails) on :8025
 cd backend
 python -m venv .venv && .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
@@ -49,7 +55,7 @@ npm run dev -- --port 3001              # dashboard at http://localhost:3001, st
 | [Vision](docs/vision.md)             | Problem, scope and non-goals                           |
 | [User stories](docs/user-stories.md) | What it must do, with acceptance criteria              |
 | [Architecture](docs/architecture.md) | Layers, a check end to end, incident state machine     |
-| [Decisions](docs/adr/)               | Stack, PostgreSQL as queue, uptime rules, frontend data flow |
+| [Decisions](docs/adr/)               | Stack, PostgreSQL as queue, uptime rules, frontend data flow, sessions, alert outbox |
 
 ---
 

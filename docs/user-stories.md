@@ -12,11 +12,11 @@ As an owner, I want to add a URL to watch, so that I know whether it works.
 - AC2: An invalid URL or an interval under the minimum is rejected with a clear message.
 - AC3: The first check runs within one interval of creation.
 
-### US-02 Manage monitors — `doing`
+### US-02 Manage monitors — `done`
 As an owner, I want to edit, pause and delete monitors, so that my list stays useful.
 
 - AC1: A paused monitor is not checked and does not count against uptime while paused.
-- AC2: Deleting a monitor removes it from the status page; its history is kept for 30 days. _(Pending: the purge job after 30 days, planned for M4.)_
+- AC2: Deleting a monitor removes it from the status page; its history is kept for 30 days. The worker purges them hourly (verified by tests; 30 days cannot be watched live).
 
 ## Epic 2 — Checks and incidents
 
@@ -37,39 +37,39 @@ As an owner, I want an incident opened only when a service is really down, so th
 
 ## Epic 3 — Alerts
 
-### US-05 Get alerted — `doing`
+### US-05 Get alerted — `done`
 As an owner, I want a message when an incident opens and when it resolves, so that I can act.
 
-- AC1: Email and Telegram channels; each monitor can use any of them. _(M2 logs the alerts; the channels arrive in M4.)_
+- AC1: Email and Telegram channels; each monitor can use any of them. Alerts go to the workspace's channels (ADR-0006). Email verified end to end with a real SMTP server; Telegram against a mocked Bot API until a bot token is configured.
 - AC2: One message per transition: never a repeat for the same open incident.
 - AC3: The resolved message includes how long the incident lasted.
 
 ## Epic 4 — Status page
 
-### US-06 Public status page — `doing`
+### US-06 Public status page — `done`
 As a visitor, I want to see if a service works right now and how it worked recently.
 
 - AC1: Overall state at the top: all operational, partial outage or major outage.
 - AC2: Per monitor: current state, uptime for 90 days as daily bars, and percentage.
 - AC3: Recent incidents with start, duration and cause.
-- AC4: Available at `/s/<workspace-slug>` without login. _(M3 serves it at `/status`; workspace slugs arrive with accounts in M4.)_
+- AC4: Available at `/s/<workspace-slug>` without login.
 
 ### US-07 Response times — `done`
 As an owner, I want response-time charts, so that I notice a service getting slower before it fails.
 
 - AC1: Chart for 24 h and 7 d with median and p95.
 
-### US-08 Uptime badge — `todo`
+### US-08 Uptime badge — `done`
 As an owner, I want an SVG badge with my uptime, so that I can show it in a README.
 
 - AC1: `/badge/<monitor-id>.svg` returns a badge with the 30-day uptime, cached for 5 minutes.
 
 ## Epic 5 — Accounts
 
-### US-09 Sign up and sign in — `todo`
+### US-09 Sign up and sign in — `done`
 - AC1: Email and password; passwords hashed with Argon2; sessions expire.
 
-### US-10 Workspace — `todo`
+### US-10 Workspace — `done`
 - AC1: Each account has a workspace with a unique, editable public slug.
 
 ## Backlog (1.1)
