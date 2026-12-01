@@ -19,6 +19,10 @@ interval and lets a single network blip turn into a "downtime".
    of incidents with the window and paused time is excluded from `observed_time`.
 4. Percentages are truncated, not rounded, to two decimals: 99.999% is shown as 99.99%,
    never as 100%.
+5. Observation starts at the monitor's **first check**, not at its creation: before that
+   nothing is known, so it is neither up nor down. A monitor never checked has no uptime (`—`).
+   Added after running the system showed a monitor that was down from its first check
+   reporting 84% uptime.
 
 ## Alternatives considered
 

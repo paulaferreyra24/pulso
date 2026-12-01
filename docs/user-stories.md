@@ -5,29 +5,29 @@ were checked by running the system (CLAUDE.md §7); green tests alone mean `doin
 
 ## Epic 1 — Monitors
 
-### US-01 Create a monitor — `todo`
+### US-01 Create a monitor — `done`
 As an owner, I want to add a URL to watch, so that I know whether it works.
 
 - AC1: I give a name and a URL; method (GET by default), interval (60 s default, 30 s minimum), timeout (10 s default) and expected status range (200–399 default) are optional.
 - AC2: An invalid URL or an interval under the minimum is rejected with a clear message.
 - AC3: The first check runs within one interval of creation.
 
-### US-02 Manage monitors — `todo`
+### US-02 Manage monitors — `doing`
 As an owner, I want to edit, pause and delete monitors, so that my list stays useful.
 
 - AC1: A paused monitor is not checked and does not count against uptime while paused.
-- AC2: Deleting a monitor removes it from the status page; its history is kept for 30 days.
+- AC2: Deleting a monitor removes it from the status page; its history is kept for 30 days. _(Pending: the purge job after 30 days, planned for M4.)_
 
 ## Epic 2 — Checks and incidents
 
-### US-03 Check a URL — `doing`
+### US-03 Check a URL — `done`
 As an owner, I want each check to record what happened, so that I can see why something failed.
 
 - AC1: A check records time, latency, status code and an outcome: `up`, `timeout`, `connection_error`, `dns_error`, `tls_error`, `unexpected_status` or `keyword_missing`.
 - AC2: A response outside the expected status range is a failure even if it is fast.
-- AC3: If a keyword is configured, a body without it is a failure.
+- AC3: If a keyword is configured, a body without it is a failure. Only the first 64 KB are read, so the keyword must appear there (large pages like GitHub's put content further down).
 
-### US-04 Detect incidents — `doing`
+### US-04 Detect incidents — `done`
 As an owner, I want an incident opened only when a service is really down, so that I trust the alerts.
 
 - AC1: An incident opens after N consecutive failures (failure threshold, default 2).
@@ -37,10 +37,10 @@ As an owner, I want an incident opened only when a service is really down, so th
 
 ## Epic 3 — Alerts
 
-### US-05 Get alerted — `todo`
+### US-05 Get alerted — `doing`
 As an owner, I want a message when an incident opens and when it resolves, so that I can act.
 
-- AC1: Email and Telegram channels; each monitor can use any of them.
+- AC1: Email and Telegram channels; each monitor can use any of them. _(M2 logs the alerts; the channels arrive in M4.)_
 - AC2: One message per transition: never a repeat for the same open incident.
 - AC3: The resolved message includes how long the incident lasted.
 

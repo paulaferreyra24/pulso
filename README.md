@@ -3,7 +3,9 @@
 Uptime monitoring with public status pages. Pulso checks your URLs on a schedule, opens an
 incident only when a service is really down, alerts you, and publishes honest uptime numbers.
 
-> **Status:** milestone M1 (domain core) done; the running system (M2) is next. See the [roadmap](docs/roadmap.md).
+> **Status:** M2 done — API and worker run end to end against real sites. Next: the web dashboard and public status page (M3). See the [roadmap](docs/roadmap.md).
+>
+> The API has no authentication until M4: do not expose it publicly yet.
 
 ## What makes it trustworthy
 
@@ -30,6 +32,9 @@ cd backend
 python -m venv .venv && .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 python scripts/check.py                 # format, lint, types, layer contracts, tests
+alembic upgrade head                    # create the schema
+uvicorn pulso.api.app:app --port 8000   # API, docs at http://localhost:8000/docs
+python -m pulso.worker                  # the checker, in another terminal
 ```
 
 ## Docs
