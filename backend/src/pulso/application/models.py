@@ -1,0 +1,48 @@
+"""Records the use cases read and write. Plain data; persistence is an adapter's job."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from pulso.domain.check import CheckResult, Outcome
+from pulso.domain.incident import MonitorState
+from pulso.domain.latency import LatencySummary
+from pulso.domain.monitor import MonitorSettings
+
+
+@dataclass(frozen=True, slots=True)
+class Monitor:
+    id: UUID
+    settings: MonitorSettings
+    state: MonitorState
+    paused: bool
+    next_check_at: datetime
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Incident:
+    id: UUID
+    monitor_id: UUID
+    started_at: datetime
+    resolved_at: datetime | None
+    cause: Outcome
+
+
+@dataclass(frozen=True, slots=True)
+class StoredCheck:
+    monitor_id: UUID
+    result: CheckResult
+
+
+@dataclass(frozen=True, slots=True)
+class Overview:
+    """What a dashboard or status page shows for one monitor (US-06, US-07)."""
+
+    monitor: Monitor
+    uptime_24h: str
+    uptime_7d: str
+    uptime_90d: str
+    daily: list[str | None]  # 90 bars, oldest first; percent string or None (no data)
+    latency_24h: LatencySummary | None
+    recent_incidents: list[Incident]
