@@ -5,8 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from pulso.application.models import Incident, Monitor, Overview
+from pulso.application.models import Incident, Monitor, Overview, StatusPage
 from pulso.domain.check import CheckResult
+from pulso.domain.latency import LatencyBucket
 from pulso.domain.monitor import (
     DEFAULT_FAILURE_THRESHOLD,
     DEFAULT_INTERVAL_S,
@@ -147,4 +148,59 @@ class OverviewOut(BaseModel):
             if lat
             else None,
             recent_incidents=[IncidentOut.of(i) for i in o.recent_incidents],
+        )
+
+
+class LatencyBucketOut(BaseModel):
+    start: datetime
+    p50_ms: float | None
+    p95_ms: float | None
+    samples: int
+
+    @classmethod
+    def of(cls, b: LatencyBucket) -> "LatencyBucketOut":
+        return cls(start=b.start, p50_ms=b.p50, p95_ms=b.p95, samples=b.samples)
+
+
+class PublicMonitorOut(BaseModel):
+    """What a visitor sees: no URL, no settings (a status page must not leak internals)."""
+
+    id: UUID
+    name: str
+    status: str
+    uptime_24h: str
+    uptime_90d: str
+    daily_uptime: list[str | None]
+
+
+class PublicIncidentOut(IncidentOut):
+    monitor_name: str
+
+
+class StatusPageOut(BaseModel):
+    overall: str
+    monitors: list[PublicMonitorOut]
+    incidents: list[PublicIncidentOut]
+
+    @classmethod
+    def of(cls, page: StatusPage) -> "StatusPageOut":
+        return cls(
+            overall=page.overall.value,
+            monitors=[
+                PublicMonitorOut(
+                    id=o.monitor.id,
+                    name=o.monitor.settings.name,
+                    status=o.monitor.state.status.value,
+                    uptime_24h=o.uptime_24h,
+                    uptime_90d=o.uptime_90d,
+                    daily_uptime=o.daily,
+                )
+                for o in page.monitors
+            ],
+            incidents=[
+                PublicIncidentOut(
+                    monitor_name=p.monitor_name, **IncidentOut.of(p.incident).model_dump()
+                )
+                for p in page.incidents
+            ],
         )

@@ -6,12 +6,13 @@ from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from pulso.application.models import Monitor, Overview
+from pulso.application.models import Monitor, Overview, PublicIncident, StatusPage
 from pulso.application.ports import Clock, MonitorRepository, Notifier, Prober
 from pulso.domain.check import evaluate
 from pulso.domain.incident import MonitorState, transition
-from pulso.domain.latency import summarize
+from pulso.domain.latency import LatencyBucket, bucketize, summarize
 from pulso.domain.monitor import MonitorSettings
+from pulso.domain.status_page import overall_status
 from pulso.domain.uptime import Interval, as_percent, daily_uptime, uptime_ratio
 
 log = logging.getLogger(__name__)
@@ -129,6 +130,34 @@ async def monitor_overview(repo: MonitorRepository, clock: Clock, monitor_id: UU
         uptime_7d=window(7),
         uptime_90d=window(STATUS_PAGE_DAYS),
         daily=[None if d is None else as_percent(d) for d in daily],
-        latency_24h=summarize(await repo.latencies(monitor_id, now - timedelta(days=1))),
+        latency_24h=summarize(
+            [v for _, v in await repo.latency_samples(monitor_id, now - timedelta(days=1))]
+        ),
         recent_incidents=incidents[:RECENT_INCIDENTS],
     )
+
+
+async def status_page(repo: MonitorRepository, clock: Clock) -> StatusPage:
+    """The public page (US-06): active monitors, overall state, recent incidents."""
+    active = [m for m in await repo.list_all() if not m.paused]
+    overviews = [await monitor_overview(repo, clock, m.id) for m in active]
+    incidents = sorted(
+        (PublicIncident(o.monitor.settings.name, i) for o in overviews for i in o.recent_incidents),
+        key=lambda p: p.incident.started_at,
+        reverse=True,
+    )[:RECENT_INCIDENTS]
+    return StatusPage(overall_status(m.state.status for m in active), overviews, incidents)
+
+
+LATENCY_WINDOWS = {"24h": (timedelta(hours=24), 24), "7d": (timedelta(days=7), 28)}
+
+
+async def latency_series(
+    repo: MonitorRepository, clock: Clock, monitor_id: UUID, window: str
+) -> list[LatencyBucket]:
+    """Median and p95 over time: 24 one-hour buckets, or 28 six-hour buckets (US-07 AC1)."""
+    await _require(repo, monitor_id)
+    span, buckets = LATENCY_WINDOWS[window]
+    now = clock.now()
+    samples = await repo.latency_samples(monitor_id, now - span)
+    return bucketize(samples, now - span, now, buckets)

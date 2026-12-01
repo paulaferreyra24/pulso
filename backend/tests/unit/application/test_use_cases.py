@@ -7,14 +7,17 @@ from pulso.application.use_cases import (
     MonitorNotFound,
     create_monitor,
     delete_monitor,
+    latency_series,
     monitor_overview,
     run_due_checks,
     set_paused,
+    status_page,
     update_monitor,
 )
 from pulso.domain.check import Outcome, Probe, ProbeError
 from pulso.domain.incident import IncidentOpened, IncidentResolved, Status
 from pulso.domain.monitor import MonitorSettings
+from pulso.domain.status_page import Overall
 from tests.fakes import FakeClock, FakeNotifier, FakeProber, InMemoryMonitorRepository
 
 URL = "https://api.example.com/health"
@@ -140,3 +143,32 @@ async def test_a_monitor_never_checked_has_no_uptime(ctx: Ctx) -> None:
     ov = await monitor_overview(repo, clock, m.id)
     assert ov.uptime_24h == "—"
     assert set(ov.daily) == {None}
+
+
+async def test_status_page_shows_active_monitors_and_overall_state_us06(ctx: Ctx) -> None:
+    repo, prober, _, clock = ctx
+    await create_monitor(repo, clock, MonitorSettings(name="Web", url="https://web.dev"))
+    api = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    hidden = await create_monitor(repo, clock, MonitorSettings(name="Old", url="https://old.dev"))
+    await set_paused(repo, clock, hidden.id, True)
+    prober.will_return(URL, DOWN, DOWN)
+    for _ in range(2):
+        await tick(ctx, 60)
+    page = await status_page(repo, clock)
+    assert page.overall is Overall.PARTIAL_OUTAGE
+    assert [o.monitor.settings.name for o in page.monitors] == ["API", "Web"]  # ties by name
+    [incident] = page.incidents
+    assert incident.monitor_name == "API"
+    assert incident.incident.monitor_id == api.id
+
+
+async def test_latency_series_us07(ctx: Ctx) -> None:
+    repo, _, _, clock = ctx
+    m = await create_monitor(repo, clock, MonitorSettings(name="API", url=URL))
+    for _ in range(120):  # two hours of checks at the fake prober's default 100 ms
+        await tick(ctx, 60)
+    day = await latency_series(repo, clock, m.id, "24h")
+    week = await latency_series(repo, clock, m.id, "7d")
+    assert (len(day), len(week)) == (24, 28)
+    assert [b.p50 for b in day[-2:]] == [100, 100]
+    assert day[0].p50 is None

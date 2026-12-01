@@ -66,7 +66,7 @@ class InMemoryMonitorRepository:
         return self.monitors.get(monitor_id)
 
     async def list_all(self) -> list[Monitor]:
-        return sorted(self.monitors.values(), key=lambda m: m.created_at)
+        return sorted(self.monitors.values(), key=lambda m: (m.created_at, m.settings.name))
 
     async def update_settings(
         self, monitor_id: UUID, settings: MonitorSettings, next_check_at: datetime
@@ -126,9 +126,13 @@ class InMemoryMonitorRepository:
         ]
         return sorted(rows, key=lambda i: i.started_at, reverse=True)
 
-    async def latencies(self, monitor_id: UUID, since: datetime) -> list[float]:
+    async def latency_samples(
+        self, monitor_id: UUID, since: datetime
+    ) -> list[tuple[datetime, float]]:
         return [
-            r.latency_ms for r in self.results.get(monitor_id, []) if r.ok and r.checked_at > since
+            (r.checked_at, r.latency_ms)
+            for r in self.results.get(monitor_id, [])
+            if r.ok and r.checked_at > since
         ]
 
     async def checks(self, monitor_id: UUID, limit: int) -> list[CheckResult]:

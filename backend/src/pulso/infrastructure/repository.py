@@ -99,7 +99,7 @@ class SqlMonitorRepository:
     async def list_all(self) -> list[Monitor]:
         async with self.engine.connect() as conn:
             rows = await conn.execute(
-                select(monitors).where(ACTIVE).order_by(monitors.c.created_at)
+                select(monitors).where(ACTIVE).order_by(monitors.c.created_at, monitors.c.name)
             )
             return [_to_monitor(r) for r in rows.mappings()]
 
@@ -205,18 +205,22 @@ class SqlMonitorRepository:
             )
             return [_to_incident(r) for r in rows.mappings()]
 
-    async def latencies(self, monitor_id: UUID, since: datetime) -> list[float]:
+    async def latency_samples(
+        self, monitor_id: UUID, since: datetime
+    ) -> list[tuple[datetime, float]]:
         async with self.engine.connect() as conn:
             rows = await conn.execute(
-                select(checks.c.latency_ms).where(
+                select(checks.c.checked_at, checks.c.latency_ms)
+                .where(
                     and_(
                         checks.c.monitor_id == monitor_id,
                         checks.c.checked_at > since,
                         checks.c.outcome == Outcome.UP.value,
                     )
                 )
+                .order_by(checks.c.checked_at)
             )
-            return [float(v) for v in rows.scalars()]
+            return [(r.checked_at, float(r.latency_ms)) for r in rows]
 
     async def checks(self, monitor_id: UUID, limit: int) -> list[CheckResult]:
         async with self.engine.connect() as conn:
