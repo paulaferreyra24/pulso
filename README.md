@@ -3,7 +3,7 @@
 Uptime monitoring with public status pages. Pulso checks your URLs on a schedule, opens an
 incident only when a service is really down, alerts you, and publishes honest uptime numbers.
 
-> **Status:** M2 done — API and worker run end to end against real sites. Next: the web dashboard and public status page (M3). See the [roadmap](docs/roadmap.md).
+> **Status:** M3 done — dashboard, monitor detail with latency charts and a public status page, on top of the API and worker. Next: alerts and accounts (M4). See the [roadmap](docs/roadmap.md).
 >
 > The API has no authentication until M4: do not expose it publicly yet.
 
@@ -35,6 +35,10 @@ python scripts/check.py                 # format, lint, types, layer contracts, 
 alembic upgrade head                    # create the schema
 uvicorn pulso.api.app:app --port 8000   # API, docs at http://localhost:8000/docs
 python -m pulso.worker                  # the checker, in another terminal
+
+cd ../frontend
+npm install
+npm run dev -- --port 3001              # dashboard at http://localhost:3001, status page at /status
 ```
 
 ## Docs
@@ -45,7 +49,7 @@ python -m pulso.worker                  # the checker, in another terminal
 | [Vision](docs/vision.md)             | Problem, scope and non-goals                           |
 | [User stories](docs/user-stories.md) | What it must do, with acceptance criteria              |
 | [Architecture](docs/architecture.md) | Layers, a check end to end, incident state machine     |
-| [Decisions](docs/adr/)               | Stack, PostgreSQL as queue, uptime rules               |
+| [Decisions](docs/adr/)               | Stack, PostgreSQL as queue, uptime rules, frontend data flow |
 
 ---
 

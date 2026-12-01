@@ -76,4 +76,5 @@ An accepted ADR is not reopened in review; a new ADR supersedes it.
 
 - [ ] Acceptance criteria met and checked by running the system, not only the tests
 - [ ] `python scripts/check.py` passes in `backend/` (format, lint, types, layer contracts, tests)
+- [ ] `npm run check` passes in `frontend/` (route types, typecheck, lint, unit tests)
 - [ ] Docs and ADRs updated if behaviour, architecture or a decision changed

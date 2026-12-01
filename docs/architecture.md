@@ -67,6 +67,20 @@ worker loop
 Counters reset on every change of direction, so a single failure between successes
 never opens an incident (US-04 AC3).
 
+## Frontend
+
+Next.js (App Router, Cache Components). Server components read through a `server-only`
+client; Server Actions write. The browser never calls the API ([ADR-0004](adr/0004-frontend-data-flow.md)).
+
+| Route            | What                                                             |
+| ---------------- | ---------------------------------------------------------------- |
+| `/`              | Monitors: status, p50 latency, 24 h uptime; add a monitor        |
+| `/monitors/[id]` | Uptime 24 h / 7 d / 90 d, latency chart, 90-day bars, incidents, checks |
+| `/status`        | Public status page: overall state, bars and incidents, no URLs   |
+
+Pure helpers (`lib/format.ts`, `lib/chart.ts`) are unit-tested with Vitest; the chart is
+server-rendered SVG with no chart library.
+
 ## Uptime
 
 `uptime(window) = 1 − downtime_in_window / (window − paused_time_in_window)`, where downtime is
