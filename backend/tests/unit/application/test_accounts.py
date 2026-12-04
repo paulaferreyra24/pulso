@@ -8,6 +8,7 @@ from pulso.application.accounts import (
     InvalidCredentials,
     NotAuthenticated,
     SlugTaken,
+    TooManyAttempts,
     authenticate,
     hash_token,
     sign_in,
@@ -16,6 +17,12 @@ from pulso.application.accounts import (
     update_workspace,
 )
 from pulso.domain.account import InvalidAccount
+from pulso.domain.throttle import (
+    ATTEMPTS_KEPT,
+    LOGIN_PER_ADDRESS,
+    LOGIN_PER_EMAIL,
+    SIGNUP_PER_ADDRESS,
+)
 from tests.fakes import FakeClock, FakeHasher, InMemoryAccountRepository
 
 PW = "correct horse battery"
@@ -109,3 +116,90 @@ async def test_update_workspace_validates_everything(ctx: Ctx) -> None:
     )
     assert accounts.workspaces[ws.id] == ws
     assert clock.now() - timedelta(seconds=1) < clock.now()
+
+
+# ── Throttling sign-in and sign-up (ADR-0007) ────────────────────────────────
+
+
+async def _fail(
+    accounts: InMemoryAccountRepository,
+    hasher: FakeHasher,
+    clock: FakeClock,
+    email: str = "p@x.dev",
+    address: str | None = None,
+) -> None:
+    with pytest.raises(InvalidCredentials):
+        await sign_in(accounts, hasher, clock, email, "wrong password!", address)
+
+
+async def test_guessing_one_accounts_password_is_stopped_adr_0007(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    await sign_up(accounts, hasher, clock, "p@x.dev", PW, "Acme")
+    for _ in range(LOGIN_PER_EMAIL.attempts):
+        await _fail(accounts, hasher, clock)
+    # Even the right password waits: the attacker must not learn it was right.
+    with pytest.raises(TooManyAttempts) as refused:
+        await sign_in(accounts, hasher, clock, "P@X.dev ", PW)
+    assert refused.value.wait == LOGIN_PER_EMAIL.window
+
+
+async def test_trying_while_refused_does_not_extend_the_wait(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    await sign_up(accounts, hasher, clock, "p@x.dev", PW, "Acme")
+    for _ in range(LOGIN_PER_EMAIL.attempts):
+        await _fail(accounts, hasher, clock)
+    for _ in range(5):
+        clock.advance(minutes=1)
+        with pytest.raises(TooManyAttempts):
+            await sign_in(accounts, hasher, clock, "p@x.dev", "wrong password!")
+    clock.advance(seconds=LOGIN_PER_EMAIL.window.total_seconds() - 5 * 60)
+    assert await sign_in(accounts, hasher, clock, "p@x.dev", PW)
+
+
+async def test_the_right_password_forgives_earlier_typos(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    await sign_up(accounts, hasher, clock, "p@x.dev", PW, "Acme")
+    for _ in range(LOGIN_PER_EMAIL.attempts - 1):
+        await _fail(accounts, hasher, clock)
+    await sign_in(accounts, hasher, clock, "p@x.dev", PW)
+    for _ in range(LOGIN_PER_EMAIL.attempts - 1):
+        await _fail(accounts, hasher, clock)
+    assert await sign_in(accounts, hasher, clock, "p@x.dev", PW)
+
+
+async def test_trying_many_accounts_from_one_address_is_stopped(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    for n in range(LOGIN_PER_ADDRESS.attempts):
+        await _fail(accounts, hasher, clock, f"user{n}@x.dev", "10.0.0.1")
+    with pytest.raises(TooManyAttempts):
+        await sign_in(accounts, hasher, clock, "other@x.dev", PW, "10.0.0.1")
+    # Someone else, elsewhere, is not affected.
+    await _fail(accounts, hasher, clock, "other@x.dev", "10.0.0.2")
+
+
+async def test_unknown_emails_and_malformed_ones_count_too(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    for n in range(LOGIN_PER_ADDRESS.attempts):
+        await _fail(accounts, hasher, clock, f"not an email {n}", "10.0.0.1")
+    with pytest.raises(TooManyAttempts):
+        await sign_in(accounts, hasher, clock, "nobody@x.dev", PW, "10.0.0.1")
+
+
+async def test_sign_ups_from_one_address_are_limited(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    for n in range(SIGNUP_PER_ADDRESS.attempts):
+        await sign_up(accounts, hasher, clock, f"u{n}@x.dev", PW, f"Team {n}", "10.0.0.1")
+    with pytest.raises(TooManyAttempts):
+        await sign_up(accounts, hasher, clock, "late@x.dev", PW, "Late", "10.0.0.1")
+    clock.advance(seconds=SIGNUP_PER_ADDRESS.window.total_seconds())
+    assert await sign_up(accounts, hasher, clock, "late@x.dev", PW, "Late", "10.0.0.1")
+
+
+async def test_attempts_are_stored_as_hashes_and_purged(ctx: Ctx) -> None:
+    accounts, hasher, clock = ctx
+    await _fail(accounts, hasher, clock, "p@x.dev", "10.0.0.1")
+    keys = [key for key, _ in accounts.attempts.values()]
+    assert keys
+    assert all("p@x.dev" not in k and "10.0.0.1" not in k for k in keys)
+    clock.advance(days=2)
+    assert await accounts.purge_attempts(clock.now() - ATTEMPTS_KEPT) == 2

@@ -38,5 +38,5 @@ from its server (ADR-0004).
 
 - Logout and session revocation are a single `DELETE`.
 - Every authenticated request costs one indexed lookup; acceptable at this scale.
-- Not yet done: rate limiting on `/auth/login` (planned before the public deploy), email
+- Rate limiting on sign-in and sign-up was added in ADR-0007. Not yet done: email
   verification and password reset.

@@ -65,6 +65,11 @@ account ([ADR-0005](adr/0005-accounts-and-sessions.md)). Every monitor use case 
 caller's workspace; another workspace's monitor is a 404. Public routes: `/status/{slug}` and
 `/badge/{monitor_id}.svg`.
 
+Sign-in is limited to 10 attempts per account and 30 per visitor address every 15 minutes,
+sign-up to 10 per address per hour (`domain/throttle.py`, ADR-0007). Attempts live in
+`auth_attempts` as hashes of the email or address; the web server forwards the visitor's
+`X-Forwarded-For`, which uvicorn trusts only from `--forwarded-allow-ips`.
+
 ## Incident state machine (domain)
 
 ```

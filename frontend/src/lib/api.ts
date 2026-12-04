@@ -1,4 +1,5 @@
 import "server-only";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getToken } from "@/lib/session";
 
@@ -142,6 +143,15 @@ async function call<T>(
   return body as T;
 }
 
+/**
+ * The visitor's address as the reverse proxy reported it. Sign-in and sign-up pass it on, so
+ * the API limits attempts per visitor rather than per web server (ADR-0007 in the backend).
+ */
+async function visitor(): Promise<Record<string, string>> {
+  const forwarded = (await headers()).get("x-forwarded-for");
+  return forwarded ? { "x-forwarded-for": forwarded } : {};
+}
+
 export const api = {
   monitors: () => call<Monitor[]>("/monitors"),
   overview: (id: string) => call<Overview>(`/monitors/${id}/overview`),
@@ -151,10 +161,20 @@ export const api = {
   status: (slug: string) =>
     call<StatusPage>(`/status/${encodeURIComponent(slug)}`, { auth: "none" }),
   me: () => call<Me>("/me"),
-  signUp: (body: { email: string; password: string; workspace_name: string }) =>
-    call<Session>("/auth/signup", { method: "POST", body: JSON.stringify(body), auth: "none" }),
-  logIn: (body: { email: string; password: string }) =>
-    call<Session>("/auth/login", { method: "POST", body: JSON.stringify(body), auth: "none" }),
+  signUp: async (body: { email: string; password: string; workspace_name: string }) =>
+    call<Session>("/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(body),
+      auth: "none",
+      headers: await visitor(),
+    }),
+  logIn: async (body: { email: string; password: string }) =>
+    call<Session>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+      auth: "none",
+      headers: await visitor(),
+    }),
   logOut: () => call<void>("/auth/logout", { method: "POST" }),
   updateWorkspace: (body: Omit<Workspace, "id">) =>
     call<Workspace>("/workspace", { method: "PUT", body: JSON.stringify(body) }),
