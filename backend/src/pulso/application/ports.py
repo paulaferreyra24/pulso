@@ -80,6 +80,19 @@ class AccountRepository(Protocol):
 
     async def purge_expired_sessions(self, now: datetime) -> int: ...
 
+    async def note_attempt(
+        self, key: str, now: datetime, since: datetime
+    ) -> tuple[int, list[datetime]]:
+        """Records an attempt under `key` at `now` (ADR-0007). Returns its id and the times of
+        the other attempts under `key` after `since`, including ones recorded concurrently."""
+        ...
+
+    async def forget_attempt(self, attempt_id: int) -> None: ...
+
+    async def clear_attempts(self, key: str) -> None: ...
+
+    async def purge_attempts(self, before: datetime) -> int: ...
+
 
 class MonitorRepository(Protocol):
     async def add(self, monitor: Monitor) -> None: ...

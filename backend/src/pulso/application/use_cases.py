@@ -33,6 +33,7 @@ from pulso.domain.incident import MonitorState, transition
 from pulso.domain.latency import LatencyBucket, bucketize, summarize
 from pulso.domain.monitor import MonitorSettings
 from pulso.domain.status_page import overall_status
+from pulso.domain.throttle import ATTEMPTS_KEPT
 from pulso.domain.uptime import Interval, as_percent, daily_uptime, uptime_ratio
 
 log = logging.getLogger(__name__)
@@ -277,8 +278,10 @@ DELETED_RETENTION = timedelta(days=30)
 
 
 async def purge(repo: MonitorRepository, accounts: AccountRepository, clock: Clock) -> int:
-    """Drops monitors deleted over 30 days ago (US-02 AC2) and expired sessions."""
+    """Drops monitors deleted over 30 days ago (US-02 AC2), expired sessions and old sign-in
+    attempts (ADR-0007)."""
     now = clock.now()
     removed = await repo.purge_deleted(now - DELETED_RETENTION)
     await accounts.purge_expired_sessions(now)
+    await accounts.purge_attempts(now - ATTEMPTS_KEPT)
     return removed

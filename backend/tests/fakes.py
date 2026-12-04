@@ -200,6 +200,8 @@ class InMemoryAccountRepository:
         self.accounts: dict[str, tuple[UUID, str, UUID]] = {}  # email -> (id, hash, workspace)
         self.workspaces: dict[UUID, Workspace] = {}
         self.sessions: dict[str, tuple[UUID, datetime]] = {}
+        self.attempts: dict[int, tuple[str, datetime]] = {}  # id -> (key, at)
+        self._next_attempt = 0
 
     async def create(
         self, account_id: UUID, email: str, password_hash: str, workspace: Workspace, now: datetime
@@ -242,6 +244,27 @@ class InMemoryAccountRepository:
         for t in expired:
             del self.sessions[t]
         return len(expired)
+
+    async def note_attempt(
+        self, key: str, now: datetime, since: datetime
+    ) -> tuple[int, list[datetime]]:
+        self._next_attempt += 1
+        earlier = [at for (k, at) in self.attempts.values() if k == key and at > since]
+        self.attempts[self._next_attempt] = (key, now)
+        return self._next_attempt, earlier
+
+    async def forget_attempt(self, attempt_id: int) -> None:
+        self.attempts.pop(attempt_id, None)
+
+    async def clear_attempts(self, key: str) -> None:
+        for attempt_id in [i for i, (k, _) in self.attempts.items() if k == key]:
+            del self.attempts[attempt_id]
+
+    async def purge_attempts(self, before: datetime) -> int:
+        old = [i for i, (_, at) in self.attempts.items() if at < before]
+        for attempt_id in old:
+            del self.attempts[attempt_id]
+        return len(old)
 
 
 class InMemoryOutbox:
