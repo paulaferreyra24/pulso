@@ -4,8 +4,10 @@ Authentication (ADR-0005): `Authorization: Bearer <session token>` on every rout
 sign-up, login, health, the public status page and the badge.
 """
 
+import math
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -84,6 +86,18 @@ def create_app(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    @app.exception_handler(acc.TooManyAttempts)
+    async def too_many(_: Request, exc: Exception) -> JSONResponse:
+        wait = exc.wait if isinstance(exc, acc.TooManyAttempts) else timedelta(minutes=1)
+        seconds = max(1, math.ceil(wait.total_seconds()))
+        minutes = math.ceil(seconds / 60)
+        when = "in a minute" if minutes == 1 else f"in {minutes} minutes"
+        return JSONResponse(
+            status_code=429,
+            content={"detail": f"Too many attempts. Try again {when}."},
+            headers={"Retry-After": str(seconds)},
+        )
+
     @app.exception_handler(acc.InvalidCredentials)
     async def bad_credentials(_: Request, __: Exception) -> JSONResponse:
         return JSONResponse(status_code=401, content={"detail": "Wrong email or password."})
@@ -115,6 +129,12 @@ def _hasher(request: Request) -> PasswordHasher:
     return hasher
 
 
+def _client_address(request: Request) -> str | None:
+    """The caller's address. Behind the web server and the reverse proxy it comes from
+    `X-Forwarded-For`, which uvicorn honours only from `--forwarded-allow-ips` (ADR-0007)."""
+    return request.client.host if request.client else None
+
+
 def _bearer(authorization: Annotated[str | None, Header()] = None) -> str | None:
     if authorization and authorization.lower().startswith("bearer "):
         return authorization[7:].strip()
@@ -126,6 +146,7 @@ Accounts = Annotated[AccountRepository, Depends(_accounts)]
 Clk = Annotated[Clock, Depends(_clock)]
 Hasher = Annotated[PasswordHasher, Depends(_hasher)]
 Token = Annotated[str | None, Depends(_bearer)]
+Address = Annotated[str | None, Depends(_client_address)]
 
 
 async def _principal(accounts: Accounts, clock: Clk, token: Token) -> Principal:
@@ -142,15 +163,19 @@ def _routes(app: FastAPI) -> None:
 
     # ── Accounts ────────────────────────────────────────────────────────────
     @app.post("/auth/signup", status_code=status.HTTP_201_CREATED, tags=["auth"])
-    async def signup(body: SignUpIn, accounts: Accounts, hasher: Hasher, clock: Clk) -> SessionOut:
+    async def signup(
+        body: SignUpIn, accounts: Accounts, hasher: Hasher, clock: Clk, address: Address
+    ) -> SessionOut:
         s = await acc.sign_up(
-            accounts, hasher, clock, body.email, body.password, body.workspace_name
+            accounts, hasher, clock, body.email, body.password, body.workspace_name, address
         )
         return SessionOut(token=s.token, expires_at=s.expires_at)
 
     @app.post("/auth/login", tags=["auth"])
-    async def login(body: LoginIn, accounts: Accounts, hasher: Hasher, clock: Clk) -> SessionOut:
-        s = await acc.sign_in(accounts, hasher, clock, body.email, body.password)
+    async def login(
+        body: LoginIn, accounts: Accounts, hasher: Hasher, clock: Clk, address: Address
+    ) -> SessionOut:
+        s = await acc.sign_in(accounts, hasher, clock, body.email, body.password, address)
         return SessionOut(token=s.token, expires_at=s.expires_at)
 
     @app.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT, tags=["auth"])

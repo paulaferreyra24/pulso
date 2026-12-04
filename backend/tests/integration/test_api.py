@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from pulso.api.app import create_app
 from pulso.application.use_cases import run_due_checks
 from pulso.domain.check import Probe, ProbeError
+from pulso.domain.throttle import LOGIN_PER_EMAIL
 from pulso.infrastructure.repository import SqlMonitorRepository
 from tests.fakes import FakeClock, FakeHasher, FakeProber
 
@@ -83,6 +84,33 @@ async def test_login_logout_and_generic_errors(anon: Client, api: Client) -> Non
 
     assert (await api.post("/auth/logout")).status_code == 204
     assert (await api.get("/me")).status_code == 401
+
+
+async def test_too_many_sign_ins_answer_429_with_retry_after_adr_0007(
+    engine: AsyncEngine, clock: FakeClock, api: Client
+) -> None:
+    app = create_app(engine=engine, clock=clock, hasher=FakeHasher())
+
+    def client_from(address: str) -> Client:
+        transport = httpx.ASGITransport(app, client=(address, 50000))
+        return Client(transport=transport, base_url="http://t")
+
+    wrong = {"email": "paula@example.com", "password": "x" * 12}
+    async with client_from("10.0.0.1") as one, client_from("10.0.0.2") as two:
+        for n in range(LOGIN_PER_EMAIL.attempts):
+            r = await (one if n % 2 else two).post("/auth/login", json=wrong)
+            assert r.status_code == 401
+        refused = await one.post(
+            "/auth/login", json={"email": "paula@example.com", "password": PASSWORD}
+        )
+        assert refused.status_code == 429
+        assert refused.headers["retry-after"] == str(int(LOGIN_PER_EMAIL.window.total_seconds()))
+        assert refused.json() == {"detail": "Too many attempts. Try again in 15 minutes."}
+        # Other accounts can still sign in from either address.
+        other = await two.post(
+            "/auth/login", json={"email": "nobody@example.com", "password": PASSWORD}
+        )
+        assert other.status_code == 401
 
 
 async def test_duplicate_email_and_weak_password(anon: Client, api: Client) -> None:
