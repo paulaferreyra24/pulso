@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pulso.application.accounts import EmailTaken, SlugTaken
 from pulso.application.models import Principal, Workspace
-from pulso.infrastructure.tables import accounts, sessions, workspaces
+from pulso.infrastructure.tables import accounts, auth_attempts, sessions, workspaces
 
 
 def _to_workspace(r: RowMapping) -> Workspace:
@@ -146,4 +146,37 @@ class SqlAccountRepository:
     async def purge_expired_sessions(self, now: datetime) -> int:
         async with self.engine.begin() as conn:
             result = await conn.execute(delete(sessions).where(sessions.c.expires_at <= now))
+            return result.rowcount
+
+    async def note_attempt(
+        self, key: str, now: datetime, since: datetime
+    ) -> tuple[int, list[datetime]]:
+        # Committed before reading, so two concurrent attempts each see the other (ADR-0007).
+        async with self.engine.begin() as conn:
+            attempt_id: int = (
+                await conn.execute(
+                    insert(auth_attempts).values(key=key, at=now).returning(auth_attempts.c.id)
+                )
+            ).scalar_one()
+        async with self.engine.connect() as conn:
+            rows = await conn.execute(
+                select(auth_attempts.c.at).where(
+                    auth_attempts.c.key == key,
+                    auth_attempts.c.at > since,
+                    auth_attempts.c.id != attempt_id,
+                )
+            )
+            return attempt_id, list(rows.scalars())
+
+    async def forget_attempt(self, attempt_id: int) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(auth_attempts).where(auth_attempts.c.id == attempt_id))
+
+    async def clear_attempts(self, key: str) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(delete(auth_attempts).where(auth_attempts.c.key == key))
+
+    async def purge_attempts(self, before: datetime) -> int:
+        async with self.engine.begin() as conn:
+            result = await conn.execute(delete(auth_attempts).where(auth_attempts.c.at < before))
             return result.rowcount

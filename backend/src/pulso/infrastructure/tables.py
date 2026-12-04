@@ -53,6 +53,17 @@ sessions = Table(
     Index("ix_sessions_expires", "expires_at"),
 )
 
+auth_attempts = Table(
+    "auth_attempts",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    # "<kind>:<SHA-256 of the email or address>": no email or address is stored (ADR-0007).
+    Column("key", String(96), nullable=False),
+    Column("at", TS, nullable=False),
+    Index("ix_auth_attempts_key_at", "key", "at"),
+    Index("ix_auth_attempts_at", "at"),
+)
+
 monitors = Table(
     "monitors",
     metadata,

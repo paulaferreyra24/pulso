@@ -62,8 +62,8 @@ async def engine() -> AsyncIterator[AsyncEngine]:
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE workspaces, accounts, sessions, monitors, checks, incidents, pauses"
-                " CASCADE"
+                "TRUNCATE workspaces, accounts, sessions, auth_attempts, monitors, checks,"
+                " incidents, pauses CASCADE"
             )
         )
         await conn.execute(
