@@ -4,8 +4,6 @@ Uptime monitoring with public status pages. Pulso checks your URLs on a schedule
 incident only when a service is really down, alerts you, and publishes honest uptime numbers.
 
 > **Status:** M4 done — accounts, per-workspace public status pages, uptime badges and email/Telegram alerts. Next: deploy (1.0). See the [roadmap](docs/roadmap.md).
->
-> The API has no authentication until M4: do not expose it publicly yet.
 
 ## What makes it trustworthy
 
@@ -18,7 +16,9 @@ incident only when a service is really down, alerts you, and publishes honest up
   Telegram never resends the email ([ADR-0006](docs/adr/0006-alert-outbox.md)).
 - **Accounts done carefully.** Argon2id, session tokens stored only as hashes and kept in an
   httpOnly cookie, no account enumeration, and other workspaces' monitors answer 404
-  ([ADR-0005](docs/adr/0005-accounts-and-sessions.md)).
+  ([ADR-0005](docs/adr/0005-accounts-and-sessions.md)). Sign-in and sign-up attempts are
+  limited per account and per visitor, counted in PostgreSQL so every API process agrees
+  ([ADR-0007](docs/adr/0007-sign-in-throttling.md)).
 - **Exactly-once scheduling without a broker.** PostgreSQL is the queue
   (`FOR UPDATE SKIP LOCKED`), so several workers never check the same monitor twice
   ([ADR-0002](docs/adr/0002-postgres-as-check-queue.md)).
