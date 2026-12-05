@@ -47,6 +47,14 @@ npm install
 npm run dev -- --port 3001              # dashboard at http://localhost:3001, status page at /status
 ```
 
+## Container images
+
+`backend/Dockerfile` builds one image for the API and the worker: by default it applies the
+migrations and serves the API on :8000; `python -m pulso.worker` runs the worker. Set
+`PULSO_FORWARDED_ALLOW_IPS` to the proxies whose `X-Forwarded-For` the API may believe
+(ADR-0007). `frontend/Dockerfile` serves the dashboard on :3000; it needs `PULSO_API_URL` and
+`PULSO_PUBLIC_API_URL`. The production setup lives in the separate `deploy` repository.
+
 ## Docs
 
 |                                      |                                                        |
