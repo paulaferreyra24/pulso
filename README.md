@@ -55,6 +55,12 @@ migrations and serves the API on :8000; `python -m pulso.worker` runs the worker
 (ADR-0007). `frontend/Dockerfile` serves the dashboard on :3000; it needs `PULSO_API_URL` and
 `PULSO_PUBLIC_API_URL`. The production setup lives in the separate `deploy` repository.
 
+`render/Dockerfile` (built from the repository root) runs the API, the worker and the
+dashboard in a single container behind Caddy, for hosts that run one container per service
+(Render's free plan). It needs only `DATABASE_URL`, a `postgresql://` address that it turns
+into the asyncpg one. On a host that puts idle services to sleep, nothing is checked while the
+service sleeps.
+
 ## Docs
 
 |                                      |                                                        |
