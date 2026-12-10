@@ -1,0 +1,15 @@
+# For images built from the repository root (render/Dockerfile).
+.git
+docs
+backend/.venv
+backend/tests
+**/.env
+**/__pycache__
+**/.mypy_cache
+**/.pytest_cache
+**/.ruff_cache
+**/.import_linter_cache
+**/*.egg-info
+frontend/node_modules
+frontend/.next
+frontend/.env*
